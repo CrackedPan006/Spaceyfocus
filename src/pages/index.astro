@@ -1088,6 +1088,54 @@ label[for="add-time"] {
     animation: none;
   }
 }
+/* ---------- Timer / Stopwatch switch ---------- */
+.mode-switch {
+  display: flex;
+  justify-content: center;
+  gap: 26px;
+  margin-bottom: 14px;
+}
+
+.mode-switch button {
+  padding: 4px 2px 5px;
+  border: 0;
+  border-bottom: 1px solid transparent;
+  border-radius: 0;
+  background: none;
+  color: #9baac0;
+  font-size: 12px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  transition: color 0.2s ease, border-color 0.2s ease;
+}
+
+.mode-switch button:hover {
+  background: none;
+  border-color: transparent;
+  color: #ffffff;
+}
+
+.mode-switch button[aria-pressed="true"],
+.mode-switch button[aria-pressed="true"]:hover {
+  color: #ffffff;
+  border-bottom-color: #ffffff;
+}
+
+/* No Focus / Break boxes while using the stopwatch */
+.timer.stopwatch-mode .duration-settings {
+  display: none;
+}
+
+/* Smaller digits once the stopwatch passes one hour (1:23:45) */
+.display.long {
+  font-size: clamp(48px, 12vw, 66px);
+}
+
+@media (max-width: 600px) {
+  .mode-switch button {
+    padding: 8px 4px 7px;
+  }
+}
 
       /* ---------- Mobile ---------- */
 html {
@@ -1275,6 +1323,10 @@ a {
 
     <main class="timer-app">
       <section class="timer" aria-label="Pomodoro timer">
+        <div class="mode-switch" role="group" aria-label="Timer mode">
+        <button type="button" id="mode-timer" aria-pressed="true">Timer</button>
+        <button type="button" id="mode-stopwatch" aria-pressed="false">Stopwatch</button>
+      </div>
         <div id="phase-icon" class="timer-icon" aria-hidden="true">👓</div>
 
         <div
@@ -1948,7 +2000,7 @@ a {
               musicReady = true;
               musicStatus.textContent = "Music loaded. Use the YouTube controls to start playback.";
 
-              if (shouldPlayMusic && phase === "focus" && deadline !== null) {
+              if (shouldPlayMusic && isFocusRunning()) {
                 playMusic();
               }
             },
@@ -1984,7 +2036,7 @@ a {
 
       function playMusic(): void {
         shouldPlayMusic = true;
-        if (musicReady && ytPlayer && phase === "focus" && deadline !== null) {
+        if (musicReady && ytPlayer && isFocusRunning()) {
           ytPlayer.playVideo();
         }
       }
@@ -2005,7 +2057,7 @@ a {
         // Stop whatever is playing now, but remember whether the new music
         // should start by itself (only if a focus session is running).
         if (musicReady && ytPlayer) ytPlayer.pauseVideo();
-        shouldPlayMusic = phase === "focus" && deadline !== null;
+        shouldPlayMusic = isFocusRunning();
 
         musicLink = link;
         musicReady = false;
@@ -2156,6 +2208,12 @@ historyToggle.addEventListener("click", () => {
 
       // Start the timer
       function startTimer(): void {
+        if (appMode === "stopwatch") {
+          handleStopwatchPrimary();
+          return;
+        }
+      
+
         if (deadline !== null) return;
 
         prepareAlerts();
@@ -2188,6 +2246,10 @@ historyToggle.addEventListener("click", () => {
 
       // Pause or resume the timer
       function togglePauseTimer(): void {
+        if (appMode === "stopwatch") {
+          toggleStopwatchPause();
+          return;
+        }
         // If running, pause it
         if (deadline !== null) {
           remainingMs = Math.max(0, deadline - Date.now());
@@ -2259,6 +2321,10 @@ historyToggle.addEventListener("click", () => {
       }
 
       function resetTimer(): void {
+        if (appMode === "stopwatch") {
+          resetStopwatch();
+          return;
+        }
         stopInterval();
         deadline = null;
         isPaused = false;
@@ -2680,99 +2746,361 @@ applyPickerMode();
   setHistoryFeedback("Session added.");
 });
   //KEEP TIMER GOIN BABY!!!!
-    const TIMER_STATE_KEY = "spaceyfocus-timer-state";
-    const MAX_AWAY_MS = 12 * 60 * 60 * 1000;
+  // ---------------------------------------------------------------
+// Timer / Stopwatch mode, and keeping the timer going when the page is left or reloaded
+// ---------------------------------------------------------------
 
-    function saveTimerState(): void {
-      try {
-        localStorage.setItem(
-          TIMER_STATE_KEY,
-          JSON.stringify({
-            phase,
-            deadline,
-            remainingMs,
-            isPaused,
-            focusSessionTotalMs,
-            savedAt: Date.now()
-          })
-        );
-      } catch {
-        // The timer still works without saving.
-      }
+type AppMode = "timer" | "stopwatch";
+
+let appMode: AppMode = "timer";
+let swRunning = false;
+let swStartedAt: number | null = null; // when the current run began
+let swElapsedBefore = 0; // milliseconds counted before the current run
+let swTick: number | undefined;
+
+const timerCard = document.querySelector<HTMLElement>(".timer")!;
+const modeTimerButton = document.querySelector<HTMLButtonElement>("#mode-timer")!;
+const modeStopwatchButton = document.querySelector<HTMLButtonElement>("#mode-stopwatch")!;
+
+// True while study time is being counted (decides whether the music plays)
+function isFocusRunning(): boolean {
+  return appMode === "stopwatch" ? swRunning : deadline !== null && phase === "focus";
+}
+
+// ----- Stopwatch -----
+
+function getStopwatchElapsed(): number {
+  return swElapsedBefore + (swRunning && swStartedAt !== null ? Date.now() - swStartedAt : 0);
+}
+
+function formatStopwatch(ms: number): string {
+  const totalSeconds = Math.floor(ms / 1000);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = String(Math.floor((totalSeconds % 3600) / 60)).padStart(2, "0");
+  const seconds = String(totalSeconds % 60).padStart(2, "0");
+
+  return hours > 0 ? `${hours}:${minutes}:${seconds}` : `${minutes}:${seconds}`;
+}
+
+function renderStopwatch(): void {
+  const elapsed = getStopwatchElapsed();
+
+  display.textContent = formatStopwatch(elapsed);
+  display.classList.toggle("long", elapsed >= 3600000);
+  phaseDisplay.textContent = "STUDY TIME";
+  phaseIcon.textContent = "👓";
+}
+
+function startStopwatchTick(): void {
+  stopStopwatchTick();
+  swTick = window.setInterval(renderStopwatch, 250);
+}
+
+function stopStopwatchTick(): void {
+  window.clearInterval(swTick);
+}
+
+function setStopwatchButtons(state: "idle" | "running" | "paused"): void {
+  startButton.disabled = false;
+  startButton.textContent = state === "idle" ? "Start" : "Finish";
+
+  pauseButton.disabled = state === "idle";
+  pauseButton.textContent = state === "paused" ? "Resume" : "Pause";
+}
+
+function clearStopwatch(): void {
+  swRunning = false;
+  swStartedAt = null;
+  swElapsedBefore = 0;
+  stopStopwatchTick();
+  setStopwatchButtons("idle");
+  renderStopwatch();
+}
+
+function startStopwatch(): void {
+  swRunning = true;
+  swStartedAt = Date.now();
+
+  setStatus("Studying");
+  setStopwatchButtons("running");
+  playMusic();
+  startStopwatchTick();
+  renderStopwatch();
+  saveTimerState();
+}
+
+function toggleStopwatchPause(): void {
+  if (swRunning) {
+    swElapsedBefore = getStopwatchElapsed();
+    swRunning = false;
+    swStartedAt = null;
+
+    stopStopwatchTick();
+    pauseMusic();
+    setStatus("Paused");
+    setStopwatchButtons("paused");
+  } else if (swElapsedBefore > 0) {
+    swRunning = true;
+    swStartedAt = Date.now();
+
+    setStatus("Studying");
+    setStopwatchButtons("running");
+    playMusic();
+    startStopwatchTick();
+  } else {
+    return;
+  }
+
+  renderStopwatch();
+  saveTimerState();
+}
+
+// "Finish" saves the studied time as a session
+function finishStopwatch(): void {
+  const minutes = Math.round(getStopwatchElapsed() / 60000);
+
+  pauseMusic();
+  clearStopwatch();
+
+  if (minutes < 1) {
+    setStatus("Under 30 seconds, so nothing was saved.", true);
+    saveTimerState();
+    return;
+  }
+
+  const completedAt = new Date();
+  const record: SessionRecord = {
+    date: getTodayKey(completedAt),
+    completedAt: completedAt.toISOString(),
+    minutes
+  };
+
+  completedSessions++;
+  saveCompletedSessions();
+  sessionHistory.push(record);
+  saveSessionHistory();
+  void pushSession(record);
+
+  setStatus("Ready to study");
+  renderHistory();
+  saveTimerState();
+}
+
+function resetStopwatch(): void {
+  if (
+    getStopwatchElapsed() >= 60000 &&
+    !window.confirm("Discard this study time? It won't be saved.")
+  ) {
+    return;
+  }
+
+  pauseMusic();
+  clearStopwatch();
+  setStatus("Ready to study");
+  saveTimerState();
+}
+
+// The Start / Finish button
+function handleStopwatchPrimary(): void {
+  if (swRunning || swElapsedBefore > 0) {
+    finishStopwatch();
+  } else {
+    startStopwatch();
+  }
+}
+
+// ----- Switching between Timer and Stopwatch -----
+
+function applyModeUI(): void {
+  timerCard.classList.toggle("stopwatch-mode", appMode === "stopwatch");
+  modeTimerButton.setAttribute("aria-pressed", String(appMode === "timer"));
+  modeStopwatchButton.setAttribute("aria-pressed", String(appMode === "stopwatch"));
+}
+
+function isModeBusy(): boolean {
+  return appMode === "stopwatch"
+    ? swRunning || swElapsedBefore > 0
+    : deadline !== null || isPaused;
+}
+
+function setMode(next: AppMode): void {
+  if (next === appMode) return;
+
+  if (isModeBusy()) {
+    setStatus("Finish or reset the current session before switching modes.", true);
+    return;
+  }
+
+  appMode = next;
+  applyModeUI();
+
+  if (next === "stopwatch") {
+    renderStopwatch();
+    setStopwatchButtons("idle");
+    setStatus("Ready to study");
+  } else {
+    display.classList.remove("long");
+    loadPhaseDuration();
+    setButtons("idle");
+    render();
+    setStatus(phase === "focus" ? "Ready to focus" : "Ready for a break");
+  }
+
+  saveTimerState();
+}
+
+modeTimerButton.addEventListener("click", () => setMode("timer"));
+modeStopwatchButton.addEventListener("click", () => setMode("stopwatch"));
+
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && appMode === "stopwatch") renderStopwatch();
+});
+
+// ----- Saving and restoring -----
+
+const TIMER_STATE_KEY = "spaceyfocus-timer-state";
+const MAX_AWAY_MS = 12 * 60 * 60 * 1000;
+const STOPWATCH_AWAY_LIMIT_MS = 10 * 60 * 1000;
+
+function saveTimerState(): void {
+  try {
+    localStorage.setItem(
+      TIMER_STATE_KEY,
+      JSON.stringify({
+        mode: appMode,
+        phase,
+        deadline,
+        remainingMs,
+        isPaused,
+        focusSessionTotalMs,
+        swRunning,
+        swStartedAt,
+        swElapsedBefore,
+        savedAt: Date.now()
+      })
+    );
+  } catch {
+    // The timer still works without saving.
+  }
+}
+
+function restoreStopwatch(saved: any): void {
+  let elapsedBefore =
+    Number.isFinite(saved.swElapsedBefore) && saved.swElapsedBefore >= 0
+      ? saved.swElapsedBefore
+      : 0;
+  let running = saved.swRunning === true && typeof saved.swStartedAt === "number";
+
+  // Away for a long time: stop counting at the moment the page was left
+  if (running && Date.now() - saved.savedAt > STOPWATCH_AWAY_LIMIT_MS) {
+    elapsedBefore += Math.max(0, saved.savedAt - saved.swStartedAt);
+    running = false;
+  }
+
+  appMode = "stopwatch";
+  applyModeUI();
+
+  swElapsedBefore = elapsedBefore;
+  swRunning = running;
+  swStartedAt = running ? saved.swStartedAt : null;
+
+  if (running) {
+    setStatus("Studying");
+    setStopwatchButtons("running");
+    startStopwatchTick();
+  } else if (elapsedBefore > 0) {
+    setStatus("Paused");
+    setStopwatchButtons("paused");
+  } else {
+    setStatus("Ready to study");
+    setStopwatchButtons("idle");
+  }
+
+  // The page draws the timer display once more after this runs, so draw the stopwatch afterwards
+  queueMicrotask(renderStopwatch);
+}
+
+function restoreTimerState(): void {
+  let saved: any = null;
+
+  try {
+    saved = JSON.parse(localStorage.getItem(TIMER_STATE_KEY) ?? "null");
+  } catch {
+    return;
+  }
+
+  if (!saved || !Number.isFinite(saved.savedAt) || Date.now() - saved.savedAt > MAX_AWAY_MS) return;
+
+  if (saved.mode === "stopwatch") {
+    restoreStopwatch(saved);
+    return;
+  }
+
+  if (saved.phase !== "focus" && saved.phase !== "break") return;
+
+  phase = saved.phase;
+  focusSessionTotalMs = Number.isFinite(saved.focusSessionTotalMs)
+    ? saved.focusSessionTotalMs
+    : 0;
+
+  // The timer was running
+  if (typeof saved.deadline === "number") {
+    const now = Date.now();
+
+    if (saved.deadline > now) {
+      deadline = saved.deadline;
+      remainingMs = saved.deadline - now;
+      isPaused = false;
+      setStatus(phase === "focus" ? "Focus session in progress" : "Break in progress");
+      setButtons("running");
+      startInterval();
+      return;
     }
 
-    function restoreTimerState(): void {
-      let saved: any = null;
+    // It ran out while the page was closed
+    if (phase === "focus") {
+      const alreadyCounted = sessionHistory.some(
+        (s) => Math.abs(new Date(s.completedAt).getTime() - saved.deadline) < 60000
+      );
 
-      try {
-        saved = JSON.parse(localStorage.getItem(TIMER_STATE_KEY) ?? "null");
-      } catch {
-        return;
+      if (alreadyCounted) {
+        phase = "break";
+        setButtons("idle");
+        if (loadPhaseDuration()) setStatus("Focus complete! Enjoy your break.");
+      } else {
+        completeFocusSession(new Date(saved.deadline), true);
       }
-
-      if (!saved || (saved.phase !== "focus" && saved.phase !== "break")) return;
-      if (!Number.isFinite(saved.savedAt) || Date.now() - saved.savedAt > MAX_AWAY_MS) return;
-
-      phase = saved.phase;
-      focusSessionTotalMs = Number.isFinite(saved.focusSessionTotalMs)
-        ? saved.focusSessionTotalMs
-        : 0;
-
-      if (typeof saved.deadline === "number") {
-        const now = Date.now();
-
-        if (saved.deadline > now) {
-          deadline = saved.deadline;
-          remainingMs = saved.deadline - now;
-          isPaused = false;
-          setStatus(phase === "focus" ? "Focus session in progress" : "Break in progress");
-          setButtons("running");
-          startInterval();
-          return;
-        }
-
-        if (phase === "focus") {
-          const alreadyCounted = sessionHistory.some(
-            (s) => Math.abs(new Date(s.completedAt).getTime() - saved.deadline) < 60000
-          );
-
-          if (alreadyCounted) {
-            phase = "break";
-            setButtons("idle");
-            if (loadPhaseDuration()) setStatus("Focus complete! Enjoy your break.");
-          } else {
-            completeFocusSession(new Date(saved.deadline), true);
-          }
-        } else {
-          phase = "focus";
-          setButtons("idle");
-          if (loadPhaseDuration()) setStatus("Break finished. Ready to focus?");
-        }
-        return;
-      }
-
-      // The timer was paused
-      if (saved.isPaused === true && Number.isFinite(saved.remainingMs) && saved.remainingMs > 0) {
-        remainingMs = saved.remainingMs;
-        isPaused = true;
-        setStatus(phase === "focus" ? "Focus session paused" : "Break paused");
-        setButtons("paused");
-        return;
-      }
-
-      // The timer was idle (e.g. waiting to start the break)
+    } else {
+      phase = "focus";
       setButtons("idle");
-      if (loadPhaseDuration()) {
-        setStatus(phase === "focus" ? "Ready to focus" : "Ready for a break");
-      }
+      if (loadPhaseDuration()) setStatus("Break finished. Ready to focus?");
     }
+    return;
+  }
 
-    window.addEventListener("pagehide", saveTimerState);
-    document.addEventListener("visibilitychange", () => {
-      if (document.hidden) saveTimerState();
-    });
+  // The timer was paused
+  if (saved.isPaused === true && Number.isFinite(saved.remainingMs) && saved.remainingMs > 0) {
+    remainingMs = saved.remainingMs;
+    isPaused = true;
+    setStatus(phase === "focus" ? "Focus session paused" : "Break paused");
+    setButtons("paused");
+    return;
+  }
 
-    restoreTimerState();
+  // The timer was idle (e.g. waiting to start the break)
+  setButtons("idle");
+  if (loadPhaseDuration()) {
+    setStatus(phase === "focus" ? "Ready to focus" : "Ready for a break");
+  }
+}
+
+// Save whenever the page is left, hidden or sent to the background
+window.addEventListener("pagehide", saveTimerState);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) saveTimerState();
+});
+
+restoreTimerState();
 // Glow animation on the Start / Pause / Reset buttons
 document.querySelectorAll<HTMLButtonElement>(".controls button").forEach((controlButton) => {
   controlButton.addEventListener("click", () => {
