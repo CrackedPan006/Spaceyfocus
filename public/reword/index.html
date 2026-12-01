@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="en" data-theme="auto" data-font="serif">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Reword — read, type, remember</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="favicoon.png" type="image/png">
+  <script>
+    (function () {
+      function banner(msg) {
+        function put() {
+          var d = document.getElementById('diag');
+          if (!d) { d = document.createElement('div'); d.id = 'diag';
+            d.style.cssText = 'position:fixed;left:0;right:0;top:0;z-index:99999;background:#b3261e;color:#fff;padding:.6rem 1rem;font:14px/1.4 system-ui,sans-serif;white-space:pre-wrap';
+            d.onclick = function () { d.remove(); }; document.body.appendChild(d); }
+          d.textContent = (d.textContent ? d.textContent + '\n' : '') + msg + '  (click to dismiss)';
+        }
+        if (document.body) put(); else document.addEventListener('DOMContentLoaded', put);
+      }
+      window.addEventListener('error', function (e) {
+        var t = e.target;
+        if (t && t.tagName === 'SCRIPT') banner('Could not load ' + (t.getAttribute('src') || 'a script') + ' — is it in the same folder as index.html?');
+        else if (e.message) banner('Error: ' + e.message + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : ''));
+      }, true);
+      window.addEventListener('unhandledrejection', function (e) { banner('Error: ' + ((e.reason && e.reason.message) || e.reason)); });
+      window.addEventListener('load', function () {
+        setTimeout(function () { if (!window.__reword) banner('app.js did not start. Check that index.html, style.css, util.js, structure.js and app.js are all the latest versions in the same folder, then press Ctrl+Shift+R.'); }, 1500);
+      });
+    })();
+  </script>
+</head>
+<body>
+
+<header class="top">
+  <a class="brand" href="#/library">Reword</a>
+  <nav>
+    <a href="#/library" data-nav="library">Library</a>
+    <a href="#/read" data-nav="read">Speed-read</a>
+    <a href="#/type" data-nav="type">Zen typing</a>
+    <a href="#/vocab" data-nav="vocab">Vocabulary <span id="vocabCount" class="badge" hidden></span></a>
+  </nav>
+  <details class="settings">
+    <summary aria-label="Display settings">Aa</summary>
+    <div class="panel">
+      <label>Theme
+        <select id="setTheme"><option value="auto">Auto</option><option value="light">Light</option><option value="dark">Dark</option></select>
+      </label>
+      <label>Reading font
+        <select id="setFont"><option value="serif">Serif</option><option value="sans">Sans-serif</option><option value="mono">Monospace</option></select>
+      </label>
+      <label>Text size <span id="setSizeVal"></span>
+        <input id="setSize" type="range" min="14" max="40" step="1">
+      </label>
+    </div>
+  </details>
+</header>
+
+<main>
+
+  <!-- ───────────── LIBRARY ───────────── -->
+  <section id="view-library" class="view" hidden>
+    <div class="tabs" role="tablist">
+      <button data-tab="mine" class="on">My texts</button>
+      <button data-tab="gutenberg">Books</button>
+      <button data-tab="wiki">Articles</button>
+      <button data-tab="poetry">Poems</button>
+      <button data-tab="add">Add your own</button>
+    </div>
+
+    <div class="tabpane" id="tab-mine">
+      <div id="mineList" class="list"></div>
+    </div>
+
+    <div class="tabpane" id="tab-gutenberg" hidden>
+      <p class="muted">Public-domain books from Project Gutenberg, in many languages.</p>
+      <form class="searchbar" data-source="gutenberg">
+        <input name="q" type="search" placeholder="Title or author (leave empty for popular books)">
+        <select name="lang" data-langs="any"></select>
+        <button class="btn primary">Search</button>
+      </form>
+      <div class="list" id="res-gutenberg"></div>
+      <button id="gutMore" class="btn" hidden>Load more</button>
+    </div>
+
+    <div class="tabpane" id="tab-wiki" hidden>
+      <p class="muted">Wikipedia (and Wikisource for literary texts) in any language.</p>
+      <form class="searchbar" data-source="wiki">
+        <input name="q" type="search" placeholder="Search for a topic or work">
+        <select name="project"><option value="wikipedia">Wikipedia</option><option value="wikisource">Wikisource</option></select>
+        <select name="lang" data-langs></select>
+        <button class="btn primary">Search</button>
+        <button class="btn" type="button" id="wikiRandom">Surprise me</button>
+      </form>
+      <div class="list" id="res-wiki"></div>
+    </div>
+
+    <div class="tabpane" id="tab-poetry" hidden>
+      <p class="muted">Classic English poems from PoetryDB. For other languages, try Wikisource under “Articles”.</p>
+      <form class="searchbar" data-source="poetry">
+        <input name="q" type="search" placeholder="e.g. Dickinson, or ‘Ozymandias’" required>
+        <select name="by"><option value="author">By poet</option><option value="title">By title</option></select>
+        <button class="btn primary">Search</button>
+      </form>
+      <div class="list" id="res-poetry"></div>
+    </div>
+
+    <div class="tabpane" id="tab-add" hidden>
+      <form id="addForm" class="card stack">
+        <label class="filebox">Upload a file <small class="muted">(.pdf, .epub, .docx, .txt, .md, .html)</small>
+          <input id="addFile" type="file" accept=".pdf,.docx,.txt,.md,.text,.html,.htm,.xhtml,.epub,application/pdf,text/plain">
+        </label>
+        <label>…or paste text
+          <textarea id="addText" rows="9" dir="auto" placeholder="Paste any text here"></textarea>
+        </label>
+        <div class="row">
+          <label class="grow">Title <input id="addTitle" placeholder="Untitled"></label>
+          <label>Language <select id="addLang" data-langs="auto"></select></label>
+        </div>
+        <label class="chk"><input id="addPreserve" type="checkbox"> Keep line breaks as they are (for poems)</label>
+        <div><button class="btn primary">Analyse &amp; continue</button> <span class="muted">The text is analysed for chapters, front matter and back matter — nothing is deleted.</span></div>
+      </form>
+      <div id="importPreview" class="card stack" hidden>
+        <div class="row"><h3 class="grow">Detected structure</h3><span id="ipConf" class="pill"></span></div>
+        <p id="ipNote" class="muted"></p>
+        <label>Start reading and typing at <select id="ipStart"></select></label>
+        <div id="ipList" class="iplist"></div>
+        <div class="row">
+          <button id="ipSave" class="btn primary">Looks good — save</button>
+          <button id="ipWhole" class="btn" title="Save, and always start from the very first word">Use the whole text, skip nothing</button>
+          <button id="ipCancel" class="btn ghost">Back</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ───────────── SPEED READER ───────────── -->
+  <section id="view-read" class="view" hidden>
+    <div class="toolbar">
+      <div><h1 id="rTitle" dir="auto"></h1><p id="rMeta" class="muted"></p><p id="rSec" class="sec" hidden></p></div>
+      <a id="rSwitch" class="btn ghost" href="#/type">Zen typing →</a>
+    </div>
+    <div class="controls card">
+      <button id="rPlay" class="btn primary">▶ Start</button>
+      <button id="rBack" class="btn" title="Back 10 words (←)">⟲ 10</button>
+      <button id="rFwd" class="btn" title="Forward 10 words (→)">10 ⟳</button>
+      <button id="rRestart" class="btn" title="Back to the very start">⏮</button>
+      <button id="rPrevSec" class="btn" title="Previous part">◂ Part</button><button id="rNextSec" class="btn" title="Next part">Part ▸</button>
+      <button id="rParts" class="btn" title="Chapters, front and back matter">☰ Parts</button>
+      <label class="wpm">Speed
+        <input id="rWpm" type="range" min="50" max="1200" step="10">
+        <input id="rWpmNum" type="number" min="30" max="2000" step="10"> wpm
+      </label>
+      <label class="chk" title="Linger a little at commas, full stops and paragraph ends"><input id="rSmart" type="checkbox"> Natural pauses</label>
+    </div>
+    <div id="rText" class="page reading" tabindex="0"></div>
+    <div class="statusbar"><input id="rPos" type="range" min="0" max="0" value="0" aria-label="Position"><span id="rInfo" class="muted"></span></div>
+    <p class="hint muted">Space: play/pause · ←/→: jump 10 words · ↑/↓: speed · click a word to move the cursor · select a word or phrase (or press D) for its definition</p>
+  </section>
+
+  <!-- ───────────── ZEN TYPING ───────────── -->
+  <section id="view-type" class="view" hidden>
+    <div class="toolbar">
+      <div><h1 id="zTitle" dir="auto"></h1><p id="zMeta" class="muted"></p><p id="zSec" class="sec" hidden></p></div>
+      <a id="zSwitch" class="btn ghost" href="#/read">← Speed-read</a>
+    </div>
+    <div class="controls card">
+      <label class="chk"><input id="zIgnoreCase" type="checkbox"> Ignore case</label>
+      <label class="chk" title="é = e, å = a, and Arabic vowel marks (tashkeel) become optional"><input id="zRelax" type="checkbox"> Ignore accents &amp; vowel marks</label>
+      <label class="chk" title="Also type the punctuation attached to each word"><input id="zPunct" type="checkbox"> Type punctuation</label>
+      <span class="grow"></span>
+      <button id="zPrevSec" class="btn" title="Previous part">◂ Part</button><button id="zNextSec" class="btn" title="Next part">Part ▸</button>
+      <button id="zParts" class="btn" title="Chapters, front and back matter">☰ Parts</button>
+      <button id="zSkip" class="btn" title="Skip this word (Tab)">Skip ⇥</button>
+      <button id="zRestart" class="btn">⏮ Restart</button>
+    </div>
+    <div id="zText" class="page reading" tabindex="-1"></div>
+    <div class="typebox"><input id="zInput" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Typing field"></div>
+    <div class="statusbar"><input id="zPos" type="range" min="0" max="0" value="0" aria-label="Position"><span id="zInfo" class="muted"></span></div>
+    <p class="hint muted">Just start typing: the caret moves through the text, mistakes turn red, Backspace undoes · Space/Enter: next word · Tab: skip a word · Shift+Tab: back · Ctrl+Enter: define the current word · or select any word or phrase</p>
+  </section>
+
+  <!-- ───────────── VOCABULARY ───────────── -->
+  <section id="view-vocab" class="view" hidden>
+    <div class="toolbar">
+      <h1>Vocabulary</h1>
+      <div class="row">
+        <button id="vExportCsv" class="btn">Export CSV</button>
+        <button id="vExportJson" class="btn">Export JSON</button>
+        <label class="btn">Import JSON<input id="vImport" type="file" accept=".json,application/json" hidden></label>
+      </div>
+    </div>
+    <div class="searchbar">
+      <input id="vSearch" type="search" placeholder="Search words, notes, sentences…">
+      <select id="vLang"><option value="">All languages</option></select>
+      <select id="vSort"><option value="new">Newest first</option><option value="az">A → Z</option></select>
+    </div>
+    <p id="vInfo" class="muted"></p>
+    <div id="vList" class="vgrid"></div>
+  </section>
+
+</main>
+
+<aside id="parts" class="parts" hidden aria-label="Parts of this text">
+  <header><strong>Parts of this text</strong><button id="partsClose" class="icon" title="Close (Esc)">✕</button></header>
+  <p id="partsNote" class="muted"></p>
+  <button id="partsWhole" class="btn">⏮ Whole text — from the very first word</button>
+  <div id="partsFilter" class="chips">
+    <button data-f="all">All</button><button data-f="main">Main</button><button data-f="front">Front</button><button data-f="back">Back</button><button data-f="other">Other</button>
+  </div>
+  <ol id="partsList"></ol>
+</aside>
+<div id="pop" class="pop" hidden></div>
+<div id="toast" class="toast" hidden></div>
+
+<script src="util.js"></script>
+<script src="structure.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

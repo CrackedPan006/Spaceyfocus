@@ -27,7 +27,7 @@
       }
 
       .timer-app {
-        width: min(100% - 32px, 448px);
+        width: min(100% - 32px, 400px);
         margin: 70px auto;
         text-align: center;
       }
@@ -347,6 +347,119 @@
         margin-right: 5px;
         font-size: 16px;
       }
+      .music-buttons {
+        display: flex;
+        justify-content: center;
+        gap: 10px;
+      }
+      /* ---------- Reword hint ---------- */
+.reword-hint {
+  position: relative;
+}
+
+/* The Music button styles every span inside it; undo that here */
+.music-toggle.reword-hint span {
+  margin-right: 0;
+  font-size: inherit;
+}
+.reword-zone {
+  display: inline-flex;
+}
+
+/* Phones, tablets, and anything without hover: a plain "Reword" button like Music */
+.reword-label-long,
+.reword-arrow {
+  display: none;
+}
+
+@media (min-width: 900px) and (hover: hover) {
+  .reword-label-long {
+    display: inline;
+  }
+
+  .reword-label-short {
+    display: none;
+  }
+
+    /* Hovering the spot (or tabbing to it) reveals the hint, even during a focus session */
+  .reword-zone:hover .reword-hint,
+  .reword-hint:focus-visible {
+    opacity: 1;
+    pointer-events: auto;
+    transition:
+      opacity 0.35s ease,
+      background 0.35s ease,
+      border-color 0.35s ease,
+      color 0.35s ease;
+  }
+
+  /* Starts as plain text that fades in and out (JS toggles .show) */
+  .reword-hint {
+    border-color: transparent;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.85);
+    letter-spacing: 0.02em;
+    text-shadow: 0 1px 8px rgba(0, 0, 0, 0.45);
+    opacity: 0;
+    pointer-events: none;
+    transition:
+      opacity 1s ease,
+      background 0.35s ease,
+      border-color 0.35s ease,
+      color 0.35s ease;
+  }
+
+  .reword-hint.show {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  /* On hover it becomes a button */
+  .reword-hint:hover,
+  .reword-hint:focus-visible {
+    border-color: rgba(210, 205, 195, 0.4);
+    background: rgba(255, 255, 255, 0.045);
+    color: #ffffff;
+  }
+
+  /* Arrow underneath, drawn left to right on hover */
+  .reword-arrow {
+    display: block;
+    position: absolute;
+    left: 18px;
+    right: 18px;
+    top: calc(100% + 7px);
+    height: 1px;
+    background: #ffffff;
+    clip-path: inset(-5px 100% -5px 0);
+    transition: clip-path 0.45s ease;
+    pointer-events: none;
+  }
+
+  .reword-arrow::after {
+    content: "";
+    position: absolute;
+    right: 0;
+    top: -3px;
+    width: 6px;
+    height: 6px;
+    border-top: 1px solid #ffffff;
+    border-right: 1px solid #ffffff;
+    transform: rotate(45deg);
+  }
+
+        .reword-hint:hover .reword-arrow,
+        .reword-hint:focus-visible .reword-arrow {
+          clip-path: inset(-5px -5px -5px 0);
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .reword-hint,
+        .reword-arrow {
+          transition: none;
+        }
+      }
 
       /* Music glass panel */
       .music-panel {
@@ -433,6 +546,9 @@
           right: clamp(32px, calc((100vw - 1100px) / 2), 150px);
           margin-top: 0;
           z-index: 10;
+        }
+        .music-buttons {
+          justify-content: flex-end;
         }
 
         .music-panel {
@@ -1005,19 +1121,18 @@ label[for="add-time"] {
   initial-value: 50%;
 }
 
-/* The glow splits, travels to the left and right edges, then returns to the middle */
 @keyframes glow-split {
   0% {
     transform: scale(1);
-    opacity: 0.85;
+    opacity: 0.6;
   }
-  40% {
-    transform: scale(1.25, 1.5);
+  35% {
+    transform: scale(1.9, 2.2);
     opacity: 1;
   }
   100% {
     transform: scale(1);
-    opacity: 0.85;
+    opacity: 0.6;
   }
 }
 
@@ -1039,27 +1154,23 @@ label[for="add-time"] {
   transition: width 0.25s ease;
 }
 
-.controls button:hover:not(:disabled)::before {
-  width: 44px;
-}
-
 /* The white glow rising from the bottom edge */
 .controls button::after {
   content: "";
   position: absolute;
-  left: -8px;
-  right: -8px;
-  bottom: -16px;
-  height: 32px;
+  inset: 22% 14%;
   z-index: -1;
-  background:
-    radial-gradient(ellipse 45% 50% at var(--glow-a) 50%, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0.18) 45%, rgba(255, 255, 255, 0) 75%),
-    radial-gradient(ellipse 45% 50% at var(--glow-b) 50%, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0.18) 45%, rgba(255, 255, 255, 0) 75%);
+  background: radial-gradient(
+    ellipse 50% 50% at 50% 50%,
+    rgba(255, 255, 255, 0.45) 0%,
+    rgba(255, 255, 255, 0.15) 50%,
+    rgba(255, 255, 255, 0) 80%
+  );
   filter: blur(6px);
-  opacity: 0.85;
-  transition: opacity 0.3s ease;
+  opacity: 0.6;
   pointer-events: none;
 }
+
 
 .controls button:hover {
   background: none;
@@ -1146,9 +1257,6 @@ button,
 a {
   -webkit-tap-highlight-color: transparent;
   touch-action: manipulation;
-}
-.scroll-hint {
-  display: none;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -1447,6 +1555,14 @@ a {
       </section>
 
       <section class="music-section">
+      <div class="music-buttons">
+        <span class="reword-zone">
+        <button type="button" id="reword-button" class="music-toggle reword-hint">
+          <span class="reword-label-long">Want to read and type faster?</span>
+          <span class="reword-label-short">Reword</span>
+          <span class="reword-arrow" aria-hidden="true"></span>
+        </button>
+      </span>
         <button
           id="music-toggle"
           class="music-toggle"
@@ -1455,40 +1571,37 @@ a {
         >
           <span aria-hidden="true">♫</span> Music
         </button>
+      </div>
 
-        <div id="music-panel" class="music-panel" hidden>
-          <h2>Focus soundtrack</h2>
-          <p>Paste a YouTube video or playlist link.</p>
+      <div id="music-panel" class="music-panel" hidden>
+        <h2>Focus soundtrack</h2>
+        <p>Paste a YouTube video or playlist link.</p>
 
-          <div class="music-input-row">
-            <input
-              id="music-url"
-              type="url"
-              placeholder="https://www.youtube.com/..."
-              aria-label="YouTube video or playlist URL"
-            />
-            <button id="load-music">Load</button>
-          </div>
-
-          <p id="music-status" role="status">
-            No music loaded.
-          </p>
-
-          <div id="music-player-container" hidden>
-            <div class="youtube-player-frame">
-              <div id="youtube-player"></div>
-            </div>
-          </div>
-
-          <p class="music-note">
-            Music plays during focus sessions and pauses during breaks.
-          </p>
+        <div class="music-input-row">
+          <input
+            id="music-url"
+            type="url"
+            placeholder="https://www.youtube.com/..."
+            aria-label="YouTube video or playlist URL"
+          />
+          <button id="load-music">Load</button>
         </div>
-      </section>
-      <a class="scroll-hint" href="#account">
-  <span>Calendar &amp; account</span>
-  <span class="scroll-hint-arrow" aria-hidden="true"></span>
-</a>
+
+        <p id="music-status" role="status">
+          No music loaded.
+        </p>
+
+        <div id="music-player-container" hidden>
+          <div class="youtube-player-frame">
+            <div id="youtube-player"></div>
+          </div>
+        </div>
+
+        <p class="music-note">
+          Music plays during focus sessions and pauses during breaks.
+        </p>
+      </div>
+    </section>
     </main>
 
     <img src="/signature.svg" alt="" class="signature" />
@@ -2077,9 +2190,73 @@ a {
         musicToggle.setAttribute("aria-expanded", String(open));
       }
 
+
       musicToggle.addEventListener("click", () => {
-        setMusicPanelOpen(musicPanel.hidden);
+        setMusicPanelOpen(Boolean(musicPanel.hidden));
       });
+      
+    // session is running. Hovering its spot always reveals it.
+    const rewordHint = document.querySelector<HTMLButtonElement>("#reword-button")!;
+    const rewordDesktop = window.matchMedia("(min-width: 900px) and (hover: hover)");
+    const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+    const REWORD_FIRST_DELAY_MS = 800; // wait before the first appearance
+    const REWORD_VISIBLE_MS = 7000;    // how long the text stays
+    const REWORD_HIDDEN_MS = 5000;     // how long it stays away
+
+    let rewordTimer: number | undefined;
+    let rewordWasInFocus = false;
+
+    // isFocusRunning() uses variables declared further down, so the call during page
+    // start-up is wrapped to avoid an error
+    function inFocusSession(): boolean {
+      try {
+        return isFocusRunning();
+      } catch {
+        return false;
+      }
+    }
+
+    function scheduleReword(show: boolean, delay: number): void {
+      window.clearTimeout(rewordTimer);
+      rewordTimer = window.setTimeout(() => {
+        if (inFocusSession()) {
+          rewordHint.classList.remove("show"); // the watcher below restarts the cycle later
+          return;
+        }
+        rewordHint.classList.toggle("show", show);
+        scheduleReword(!show, show ? REWORD_VISIBLE_MS : REWORD_HIDDEN_MS);
+      }, delay);
+    }
+
+    function applyRewordMode(): void {
+      window.clearTimeout(rewordTimer);
+      rewordHint.classList.remove("show");
+
+      if (!rewordDesktop.matches || inFocusSession()) return;
+
+      if (reduceMotion.matches) {
+        rewordHint.classList.add("show"); // no fading: just show it
+      } else {
+        scheduleReword(true, REWORD_FIRST_DELAY_MS);
+      }
+    }
+
+    // Notice when a focus session starts or ends: the hint fades away, or starts coming back
+    window.setInterval(() => {
+      const nowInFocus = inFocusSession();
+      if (nowInFocus === rewordWasInFocus) return;
+      rewordWasInFocus = nowInFocus;
+      applyRewordMode();
+    }, 1000);
+
+    rewordHint.addEventListener("click", () => {
+      window.open("/reword/index.html", "_blank", "noopener");
+      rewordHint.blur(); // so the hint isn't stuck "focused" when you come back to this tab
+    });
+
+    rewordDesktop.addEventListener("change", applyRewordMode);
+    applyRewordMode();
 
       loadMusicButton.addEventListener("click", loadMusic);
 
@@ -2458,7 +2635,7 @@ historyToggle.addEventListener("click", () => {
 }
       }
 
-      addToggle.addEventListener("click", () => setAddFormOpen(addForm.hidden));
+      addToggle.addEventListener("click", () => setAddFormOpen(Boolean(addForm.hidden)));
       addCancel.addEventListener("click", () => setAddFormOpen(false));
  
  // ---------------------------------------------------------------
@@ -3150,12 +3327,18 @@ document.querySelectorAll<HTMLButtonElement>(".controls button").forEach((contro
       const backgrounds = [
         "/backgrounds/background1.jpg",
         "/backgrounds/background2.jpg",
-        "/backgrounds/background3.jpg",
         "/backgrounds/background4.jpg",
         "/backgrounds/background5.jpg",
         "/backgrounds/background6.jpg",
         "/backgrounds/background7.jpg",
-        "/backgrounds/background8.jpg"
+        "/backgrounds/background8.jpg",
+        "/backgrounds/background9.jpg",
+        "/backgrounds/background10.jpg",
+        "/backgrounds/background11.jpg",
+        "/backgrounds/background12.jpg",
+        "/backgrounds/background13.jpg",
+        "/backgrounds/background14.jpg",
+        "/backgrounds/background16.jpg"
       ];
 
       const BACKGROUND_FADE_MS = 8000;
