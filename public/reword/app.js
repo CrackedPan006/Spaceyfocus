@@ -37,14 +37,18 @@ function toast(msg, ms = 3500) {
 }
 
 const settings = Object.assign(
-  { theme: 'light', font: 'serif', size: 22, wpm: 300, smart: true, ignoreCase: true, relax: null, typePunct: true },
+  { theme: 'light', paperTheme: 'light', paperDarkness: 0, font: 'serif', size: 22, wpm: 300, smart: true, ignoreCase: true, relax: null, typePunct: true, readerMode: 'speed' },
   LS.get('reword.settings', {}));
 const saveSettings = () => LS.set('reword.settings', settings);
 function applySettings() {
   const r = document.documentElement;
-  r.dataset.theme = settings.theme;
+  const paper = settings.theme === 'paper';
+  r.dataset.theme = paper ? settings.paperTheme || 'light' : settings.theme;
+  if (paper) r.dataset.paper = 'true';
+  else delete r.dataset.paper;
   r.dataset.font = settings.font;
   r.style.setProperty('--read-size', settings.size + 'px');
+  r.style.setProperty('--paper-darkness', Math.min(40, Math.max(0, Number(settings.paperDarkness) || 0)) / 100);
 }
 
 /* ───────────────────────── storage (IndexedDB) ───────────────────────── */
@@ -76,6 +80,7 @@ const DB = (() => {
     get: (s, k) => run(s, 'readonly', o => o.get(k)),
     put: (s, v) => run(s, 'readwrite', o => o.put(v)),
     del: (s, k) => run(s, 'readwrite', o => o.delete(k)),
+    count: s => run(s, 'readonly', o => o.count()),
   };
 })();
 
@@ -94,7 +99,7 @@ const firstMainTok = secs => { const s = secs.find(x => x.kind === 'main'); retu
 
 /** Analyse a text WITHOUT touching it, then tidy whitespace section by section (nothing is removed). */
 function prepareText(o) {
-  const raw = (o.content || '').replace(/^﻿/, '').replace(/\r\n?/g, '\n').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  const raw = (o.content || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
   if (!raw) throw new Error('This text is empty.');
   const lang = !o.lang || o.lang === 'auto' ? detectLang(raw) : o.lang;
   let an;
@@ -109,6 +114,7 @@ function prepareText(o) {
     return at;
   });
   const tokens = tokenize(content, lang), idx = tokIndexer(tokens);
+  if (!tokens.length) throw new Error('This text has no words in it.');
   const sections = an.sections.map((s, i) => ({ id: s.id, title: s.title, kind: s.kind, level: s.level, uncertain: !!s.uncertain, tok: idx(starts[i]) }));
   const si = an.startOffset > 0 ? an.sections.findIndex(s => s.start === an.startOffset) : -1;
   return {
@@ -163,12 +169,18 @@ const proxied = u => ['https://corsproxy.io/?url=' + enc(u), 'https://api.allori
 
 /* ───────────────────────── router ───────────────────────── */
 const VIEWS = ['library', 'read', 'type', 'vocab'];
+const mobileLayout = window.matchMedia('(max-width: 640px)');
 let current = null;
 
 function route() {
   const [path, qs] = location.hash.replace(/^#\/?/, '').split('?');
   const parts = path.split('/').filter(Boolean);
   const view = VIEWS.includes(parts[0]) ? parts[0] : 'library';
+  if (view === 'type' && mobileLayout.matches) {
+    const target = parts.slice(1).join('/');
+    location.hash = '#/read' + (target ? '/' + target : '') + (qs ? '?' + qs : '');
+    return;
+  }
   const params = new URLSearchParams(qs || '');
   if (current === 'read') readerLeave();
   if (current === 'type') zenLeave();
@@ -202,8 +214,12 @@ function renderPage(box, tokens, p, cur) {
 function keepVisible(box, span) {
   if (!span) return;
   const top = span.offsetTop, h = box.clientHeight;
-  if (top < box.scrollTop + h * 0.12 || top > box.scrollTop + h * 0.62) {
-    box.scrollTo({ top: Math.max(0, top - h * 0.3), behavior: 'smooth' });
+  /* scroll only when the caret approaches the bottom edge, and only by the needed
+     amount — a calm, continuous drift instead of a jump at every line end */
+  if (top > box.scrollTop + h * 0.8) {
+    box.scrollBy({ top: top - (box.scrollTop + h * 0.55), behavior: 'smooth' });
+  } else if (top < box.scrollTop + h * 0.1) {
+    box.scrollTo({ top: Math.max(0, top - h * 0.25), behavior: 'smooth' });
   }
 }
 const dirFor = lang => (lang === 'und' ? 'auto' : isRTL(lang) ? 'rtl' : 'ltr');
@@ -240,19 +256,18 @@ function scheduleSave(S, kind, now = false) {
 }
 
 /* ───────────────────────── speed reader ───────────────────────── */
-const R = Object.assign(makeSession('#rText'), { playing: false, timer: null, wordAt: 0, ch: 0, len: 1, offs: [0] });
+const R = Object.assign(makeSession('#rText'), { playing: false, timer: null, wordAt: 0, ch: 0, len: 1, offs: [0], mode: 'speed', readSpans: null });
+let rFullscreen = false;
 /* letter-by-letter cursor: one thin bar glides over the current word, spending the word's time (60 / wpm) across its letters */
 const rCaret = document.createElement('span');
 rCaret.className = 'rcaret';
-rCaret.style.cssText = 'position:absolute;width:3px;border-radius:2px;background:var(--cursor);pointer-events:none;z-index:1;display:none';
-{ const st = document.createElement('style'); st.textContent = '#rText .w.cur::before{display:none!important}'; document.head.append(st); }   // the old whole-word bar is replaced by rCaret
 const graphemeStarts = (() => {
   const seg = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
   return t => { if (seg) return [...seg.segment(t)].map(s => s.index); const o = []; let i = 0; for (const ch of t) { o.push(i); i += ch.length; } return o; };
 })();
 function rMoveCaret() {
   const box = $('#rText');
-  if (current !== 'read' || !R.cur || !R.cur.firstChild || !R.offs) { rCaret.style.display = 'none'; return; }
+  if (current !== 'read' || R.mode === 'read' || !R.cur || !R.cur.firstChild || !R.offs) { rCaret.style.display = 'none'; return; }
   if (rCaret.parentNode !== box) box.append(rCaret);          // the text is re-rendered page by page, which removes the bar
   const tn = R.cur.firstChild, a = Math.min(R.offs[R.ch], tn.length), b = Math.min(R.offs[R.ch + 1] != null ? R.offs[R.ch + 1] : tn.length, tn.length);
   const range = document.createRange();
@@ -293,14 +308,82 @@ async function openReader(id, at) {
   sessionShow(R, clamp(start, 0, R.tokens.length - 1), 'read');
   rSetWord();
   rInfo(); rPlayLabel();
+  R.mode = 'speed';
+  if (settings.readerMode === 'read') rSetMode('read');   // come back in pure read mode
 }
 function rInfo() {
   if (!R.text) return;
   const n = R.tokens.length, left = (n - 1 - R.idx) / settings.wpm * 60;
   $('#rPos').value = R.idx; updateSecLabel(R, $('#rSec'));
-  $('#rInfo').textContent = `${(R.idx + 1).toLocaleString()} / ${n.toLocaleString()} · ${Math.round((R.idx + 1) / n * 100)}% · ${fmtTime(left)} left at ${settings.wpm} wpm`;
+  $('#rInfo').textContent = R.mode === 'read'
+    ? `${(R.idx + 1).toLocaleString()} / ${n.toLocaleString()} · ${Math.round((R.idx + 1) / n * 100)}%`
+    : `${(R.idx + 1).toLocaleString()} / ${n.toLocaleString()} · ${Math.round((R.idx + 1) / n * 100)}% · ${fmtTime(left)} left at ${settings.wpm} wpm`;
 }
-function rShow(i, opts) { sessionShow(R, clamp(i, 0, R.tokens.length - 1), 'read', opts); rSetWord(); rInfo(); }
+function rShow(i, opts) {
+  if (R.mode === 'read') return;                       // pure read: position comes from scrolling, not the cursor
+  sessionShow(R, clamp(i, 0, R.tokens.length - 1), 'read', opts); rSetWord(); rInfo();
+}
+
+/* ── pure read mode: the whole text as one scrollable page, no buttons, no cursor ── */
+function renderAllRead() {
+  const box = $('#rText'), n = R.tokens.length;
+  let h = '';
+  for (let i = 0; i < n; i++) {
+    const tk = R.tokens[i];
+    h += `<span class="w" data-i="${i}">${esc(tk.t)}</span>${esc(tk.after)}`;
+  }
+  box.innerHTML = h;
+  R.page = -2;                                          // not paged
+  R.cur = null;
+  R.readSpans = box.querySelectorAll('.w');             // static list, in document order
+}
+let rScrollTimer;
+/** While freely scrolling, follow the user's position: the first word near the top of the viewport becomes the cursor. */
+function rReadScroll() {
+  if (R.mode !== 'read' || !R.readSpans || !R.readSpans.length) return;
+  clearTimeout(rScrollTimer);
+  rScrollTimer = setTimeout(() => {
+    const box = $('#rText'), spans = R.readSpans;
+    const target = box.scrollTop + box.clientHeight * 0.15;
+    let lo = 0, hi = spans.length - 1, ans = 0;         // binary search by vertical position
+    while (lo <= hi) {
+      const m = (lo + hi) >> 1;
+      if (spans[m].offsetTop <= target) { ans = m; lo = m + 1; } else hi = m - 1;
+    }
+    if (ans !== R.idx) {
+      R.idx = ans;
+      rInfo(); updateSecLabel(R, $('#rSec')); scheduleSave(R, 'read');
+    }
+  }, 120);
+}
+function rSetMode(mode) {
+  if (!R.text || R.mode === mode) return;
+  R.mode = mode;
+  settings.readerMode = mode; saveSettings();
+  const read = mode === 'read';
+  $('#rModeRead').textContent = read ? '⚡ Speed-read' : '📖 Pure read';
+  $('#rModeRead').title = read ? 'Back to speed-reading with the moving cursor' : 'Plain reading view — scroll freely, no buttons';
+  $('#rFullscreen').hidden = !read;
+  $('#view-read .controls').classList.toggle('readmode', read);
+  $('#rText').classList.toggle('readmode', read);
+  rCaret.style.display = 'none';
+  if (read) {
+    rPause();
+    renderAllRead();
+    const sp = R.readSpans[R.idx], box = $('#rText');
+    if (sp) box.scrollTop = Math.max(0, sp.offsetTop - box.clientHeight * 0.3);
+  } else {
+    R.page = -1; R.cur = null;
+    sessionShow(R, R.idx, 'read');
+    rSetWord();
+  }
+  rInfo();
+}
+function rSetFullscreen(fullscreen) {
+  rFullscreen = fullscreen;
+  $('#rText').classList.toggle('fullscreen', fullscreen);
+  $('#rFullscreenExit').hidden = !fullscreen;
+}
 function rPlayLabel() { $('#rPlay').textContent = R.playing ? '⏸ Pause' : '▶ ' + (R.idx > 0 ? 'Resume' : 'Start'); }
 function rPlay() {
   if (R.playing || !R.text) return;
@@ -348,12 +431,28 @@ function bindReader() {
   $('#rWpm').oninput = e => setWpm(e.target.value);
   $('#rWpmNum').onchange = e => setWpm(e.target.value);
   $('#rSmart').onchange = e => { settings.smart = e.target.checked; saveSettings(); };
-  $('#rPos').oninput = e => rShow(+e.target.value, { noScroll: false });
+  $('#rPos').oninput = e => {
+    const i = clamp(+e.target.value, 0, R.tokens.length - 1);
+    if (R.mode === 'read') {                          // slider scrolls the page in pure read mode
+      R.idx = i; rInfo(); updateSecLabel(R, $('#rSec')); scheduleSave(R, 'read');
+      const sp = R.readSpans && R.readSpans[i], box = $('#rText');
+      if (sp) box.scrollTop = Math.max(0, sp.offsetTop - box.clientHeight * 0.3);
+    } else rShow(i, { noScroll: false });
+  };
   // hand keyboard focus back to the page after using a control, so Space/arrows keep working
   $('.controls', $('#view-read')).addEventListener('click', e => { const b = e.target.closest('button'); if (b) b.blur(); });
   ['#rWpm', '#rPos', '#rWpmNum'].forEach(s => $(s).addEventListener('change', e => e.target.blur()));
+  $('#rModeRead').onclick = () => rSetMode(R.mode === 'read' ? 'speed' : 'read');
+  $('#rFullscreen').onclick = () => {
+    const state = history.state && typeof history.state === 'object' ? history.state : {};
+    history.pushState({ ...state, rewordReaderFullscreen: true }, '');
+    rSetFullscreen(true);
+  };
+  $('#rFullscreenExit').onclick = () => history.back();
+  $('#rText').addEventListener('scroll', rReadScroll, { passive: true });
   $('#rText').addEventListener('click', e => {
     if (getSelection().toString().trim()) return;     // selecting text = defining, not moving
+    if (R.mode === 'read') return;                    // pure read: click does nothing, just read
     const w = e.target.closest('.w');
     if (w) rShow(+w.dataset.i, { noScroll: true });
   });
@@ -447,6 +546,7 @@ function zExtra() {
 function zStats() {
   const n = Z.tokens.length;
   const wpm = Z.active > 2000 ? Math.round(Z.good / 5 / (Z.active / 60000)) : 0;
+  $('#zWpmValue').textContent = wpm;
   const acc = Z.keys ? Math.round(100 * (Z.keys - Z.errs) / Z.keys) : 100;
   $('#zInfo').textContent = Z.idx >= n ? `finished ✓ · ${wpm || '–'} wpm · ${acc}% accuracy`
     : `${Z.idx + 1} / ${n} words · ${wpm || '–'} wpm · ${acc}% accuracy`;
@@ -564,7 +664,7 @@ let mouseDown = false, selTimer;
 
 const htmlToPlain = h => new DOMParser().parseFromString(h, 'text/html').body.textContent.replace(/\s+/g, ' ').trim();
 
-const POS_NAMES = /^(noun|proper noun|verb|adjective|adverb|pronoun|preposition|postposition|conjunction|interjection|numeral|particle|article|determiner|phrase|prefix|suffix|abbreviation|substantiv|verb|adjektiv|adverb|preposition)/i;
+const POS_NAMES = /^(noun|proper noun|verb|adjective|adverb|pronoun|preposition|postposition|conjunction|interjection|numeral|particle|article|determiner|phrase|prefix|suffix|abbreviation|substantiv|adjektiv)/i;
 async function wiktExtract(host, v, b) {
   const d = await fetchJSON(`https://${host}.wiktionary.org/w/api.php?action=query&prop=extracts&explaintext=1&exsectionformat=wiki&redirects=1&titles=${enc(v)}&format=json&formatversion=2&origin=*`);
   const text = d.query.pages[0] && d.query.pages[0].extract;
@@ -930,13 +1030,13 @@ const clean1 = s => s.replace(/\s+/g, ' ').trim();
 
 function htmlExtract(html) {
   const doc = new DOMParser().parseFromString(html, 'text/html');
+  const title = clean1((doc.querySelector('title') || {}).textContent || '');   // read before <head> is removed
   doc.querySelectorAll('script,style,nav,head').forEach(n => n.remove());
   const headings = [...doc.querySelectorAll('h1,h2,h3,h4')].map(h => ({ text: clean1(h.textContent), level: Math.min(3, +h.tagName[1]) })).filter(h => h.text);
   doc.querySelectorAll('br').forEach(b => b.replaceWith('\n'));
   doc.querySelectorAll('p,h1,h2,h3,h4,h5,h6,li,blockquote,pre,tr,section,article,div').forEach(n => n.append('\n\n'));
-  return { text: doc.body ? doc.body.textContent : '', headings, title: clean1((doc.querySelector('title') || {}).textContent || '') };
+  return { text: doc.body ? doc.body.textContent : '', headings, title };
 }
-const htmlToText = html => htmlExtract(html).text;
 
 async function pdfToText(buf, progress) {
   await needPdf();
@@ -1091,7 +1191,6 @@ function bindLibrary() {
     LANGS.forEach(([c, n]) => sel.append(new Option(n, c)));
   });
   $('#addLang').value = 'auto';
-  $('#setSize').value = settings.size;
 
   // tabs
   $$('.tabs button').forEach(b => b.onclick = () => {
@@ -1107,6 +1206,7 @@ function bindLibrary() {
     if (!confirm(`Delete “${$('h3', item).textContent}”? Words you saved from it stay in your vocabulary.`)) return;
     const id = item.dataset.id;
     await DB.del('texts', id); await DB.del('bodies', id);
+    if (LS.get('reword.last', null) === id) LS.set('reword.last', null);
     renderMine();
   });
 
@@ -1189,7 +1289,7 @@ function bindLibrary() {
       else if (['html', 'htm', 'xhtml'].includes(ext)) { const x = htmlExtract(await f.text()); info = { content: x.text, headings: x.headings, title: x.title }; }
       else info = { content: await f.text() };
       text = info.content;
-      toast('');  $('#toast').hidden = true;
+      $('#toast').hidden = true;
       pending = { author: info.author || '', headings: info.headings || [] };
       $('#addText').value = text;
       $('#addTitle').value = info.title || f.name.replace(/\.[^.]+$/, '');
@@ -1268,7 +1368,7 @@ function bindLibrary() {
 
 /* ───────────────────────── vocabulary page ───────────────────────── */
 async function refreshVocabCount() {
-  const n = (await DB.all('vocab')).length;
+  const n = await DB.count('vocab');
   const b = $('#vocabCount'); b.textContent = n; b.hidden = !n;
 }
 
@@ -1304,6 +1404,19 @@ function download(name, data, type) {
   document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
+/** Imported files are untrusted: keep only known fields, with the expected types. */
+function cleanWord(v) {
+  if (!v || !v.id || !v.term) return null;
+  const str = x => (typeof x === 'string' ? x : '');
+  const num = (x, d) => (Number.isFinite(x) ? x : d);
+  return {
+    id: String(v.id), term: String(v.term), lang: str(v.lang) || 'und', note: str(v.note), context: str(v.context),
+    defs: (Array.isArray(v.defs) ? v.defs : []).filter(d => d && Array.isArray(d.defs)).map(d => ({ pos: str(d.pos), defs: d.defs.map(String) })),
+    textId: str(v.textId), textTitle: str(v.textTitle), at: num(v.at, null),
+    added: num(v.added, Date.now()), updated: num(v.updated, Date.now()),
+  };
+}
+
 function bindVocab() {
   ['#vSearch', '#vLang', '#vSort'].forEach(s => $(s).addEventListener('input', renderVocab));
   $('#vList').addEventListener('click', async e => {
@@ -1334,7 +1447,7 @@ function bindVocab() {
       const arr = JSON.parse(await f.text());
       if (!Array.isArray(arr)) throw new Error('expected a list of words');
       let n = 0;
-      for (const v of arr) if (v && v.id && v.term) { await DB.put('vocab', v); n++; }
+      for (const v of arr) { const w = cleanWord(v); if (w) { await DB.put('vocab', w); n++; } }
       toast(`Imported ${n} words.`); renderVocab();
     } catch (err) { toast('Import failed: ' + err.message); }
     e.target.value = '';
@@ -1374,7 +1487,16 @@ function closeParts() { $('#parts').hidden = true; }
 function jumpTok(tok) {
   closeParts();
   tok = clamp(tok, 0, sessionNow().tokens.length - 1);
-  if (current === 'read') { rPause(); rShow(tok); $('#rText').focus({ preventScroll: true }); }
+  if (current === 'read') {
+    if (R.mode === 'read') {
+      const sp = R.readSpans && R.readSpans[tok], box = $('#rText');
+      R.idx = tok; rInfo(); updateSecLabel(R, $('#rSec')); scheduleSave(R, 'read');
+      if (sp) box.scrollTo({ top: Math.max(0, sp.offsetTop - box.clientHeight * 0.2), behavior: 'smooth' });
+      box.focus({ preventScroll: true });
+      return;
+    }
+    rPause(); rShow(tok); $('#rText').focus({ preventScroll: true });
+  }
   else { zSetPos(Z.offs[tok]); $('#zInput').focus({ preventScroll: true }); }
 }
 function jumpSection(dir) {
@@ -1399,12 +1521,29 @@ function bindParts() {
 
 /* ───────────────────────── settings, keyboard, init ───────────────────────── */
 function bindSettings() {
+  const settingsPanel = $('.settings');
+  document.addEventListener('click', e => {
+    if (!settingsPanel.contains(e.target)) settingsPanel.open = false;
+  });
   $('#setTheme').value = settings.theme; $('#setFont').value = settings.font; $('#setSize').value = settings.size;
+  $('#setPaperDark').value = settings.paperDarkness;
   const sizeLabel = () => { $('#setSizeVal').textContent = settings.size + 'px'; };
+  const paperDarkLabel = () => { $('#setPaperDarkVal').textContent = settings.paperDarkness + '%'; };
   sizeLabel();
-  $('#setTheme').onchange = e => { settings.theme = e.target.value; applySettings(); saveSettings(); };
+  paperDarkLabel();
+  $('#setTheme').onchange = e => {
+    const theme = e.target.value;
+    if (theme === 'paper') {
+      if (settings.theme !== 'paper') settings.paperTheme = settings.theme;
+    } else settings.paperTheme = theme;
+    settings.theme = theme; applySettings(); saveSettings();
+  };
   $('#setFont').onchange = e => { settings.font = e.target.value; applySettings(); saveSettings(); };
   $('#setSize').oninput = e => { settings.size = +e.target.value; applySettings(); saveSettings(); sizeLabel(); };
+  $('#setPaperDark').oninput = e => {
+    settings.paperDarkness = +e.target.value;
+    applySettings(); saveSettings(); paperDarkLabel();
+  };
 }
 
 function bindGlobal() {
@@ -1420,6 +1559,7 @@ function bindGlobal() {
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') { closePop(); closeParts(); return; }
     if (current !== 'read') return;
+    if (R.mode === 'read') return;                    // pure read: keys belong to the browser (scroll, find…)
     if (/^(INPUT|TEXTAREA|SELECT|BUTTON|A|SUMMARY)$/.test(e.target.tagName)) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     switch (e.key) {
@@ -1434,7 +1574,9 @@ function bindGlobal() {
     }
   });
   window.addEventListener('beforeunload', () => { if (current === 'read') scheduleSave(R, 'read', true); if (current === 'type') scheduleSave(Z, 'zen', true); });
+  window.addEventListener('popstate', e => rSetFullscreen(!!(e.state && e.state.rewordReaderFullscreen)));
   window.addEventListener('hashchange', route);
+  window.addEventListener('resize', () => { if (current === 'type' && mobileLayout.matches) route(); });
 }
 
 const NEED = ['normalizeText', 'tokenize', 'detectLang', 'stripGutenberg', 'core', 'esc', 'isRTL', 'pauseFactor', 'makeNorm', 'fmtTime', 'analyzeStructure'];

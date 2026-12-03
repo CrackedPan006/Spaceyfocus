@@ -44,13 +44,16 @@
     <summary aria-label="Display settings">Aa</summary>
     <div class="panel">
       <label>Theme
-        <select id="setTheme"><option value="auto">Auto</option><option value="light">Light</option><option value="dark">Dark</option></select>
+        <select id="setTheme"><option value="auto">Auto</option><option value="light">Light</option><option value="dark">Dark</option><option value="paper">Paper</option></select>
       </label>
       <label>Reading font
         <select id="setFont"><option value="serif">Serif</option><option value="sans">Sans-serif</option><option value="mono">Monospace</option></select>
       </label>
       <label>Text size <span id="setSizeVal"></span>
         <input id="setSize" type="range" min="14" max="40" step="1">
+      </label>
+      <label>Paper darkness <span id="setPaperDarkVal"></span>
+        <input id="setPaperDark" type="range" min="0" max="40" step="1">
       </label>
     </div>
   </details>
@@ -138,31 +141,41 @@
   <section id="view-read" class="view" hidden>
     <div class="toolbar">
       <div><h1 id="rTitle" dir="auto"></h1><p id="rMeta" class="muted"></p><p id="rSec" class="sec" hidden></p></div>
-      <a id="rSwitch" class="btn ghost" href="#/type">Zen typing →</a>
+      <div class="row switchrow">
+        <a id="rSwitch" class="btn ghost" href="#/type">Zen typing →</a>
+        <button id="rModeRead" class="btn ghost" title="Switch to a plain reading view — scroll freely, no buttons">📖 Pure read</button>
+        <button id="rFullscreen" class="btn ghost" aria-label="Fill screen" title="Fill screen" hidden>⛶</button>
+      </div>
     </div>
     <div class="controls card">
-      <button id="rPlay" class="btn primary">▶ Start</button>
-      <button id="rBack" class="btn" title="Back 10 words (←)">⟲ 10</button>
-      <button id="rFwd" class="btn" title="Forward 10 words (→)">10 ⟳</button>
-      <button id="rRestart" class="btn" title="Back to the very start">⏮</button>
+      <button id="rPlay" class="btn primary playctl">▶ Start</button>
+      <button id="rBack" class="btn playctl" title="Back 10 words (←)">⟲ 10</button>
+      <button id="rFwd" class="btn playctl" title="Forward 10 words (→)">10 ⟳</button>
+      <button id="rRestart" class="btn playctl" title="Back to the very start">⏮</button>
       <button id="rPrevSec" class="btn" title="Previous part">◂ Part</button><button id="rNextSec" class="btn" title="Next part">Part ▸</button>
       <button id="rParts" class="btn" title="Chapters, front and back matter">☰ Parts</button>
-      <label class="wpm">Speed
+      <label class="wpm playctl">Speed
         <input id="rWpm" type="range" min="50" max="1200" step="10">
         <input id="rWpmNum" type="number" min="30" max="2000" step="10"> wpm
       </label>
-      <label class="chk" title="Linger a little at commas, full stops and paragraph ends"><input id="rSmart" type="checkbox"> Natural pauses</label>
+      <label class="chk playctl" title="Linger a little at commas, full stops and paragraph ends"><input id="rSmart" type="checkbox"> Natural pauses</label>
     </div>
-    <div id="rText" class="page reading" tabindex="0"></div>
+    <div id="rText" class="page reading reader-page" tabindex="0"></div>
+    <button id="rFullscreenExit" class="btn ghost" aria-label="Exit full screen" title="Exit full screen" hidden>×</button>
     <div class="statusbar"><input id="rPos" type="range" min="0" max="0" value="0" aria-label="Position"><span id="rInfo" class="muted"></span></div>
-    <p class="hint muted">Space: play/pause · ←/→: jump 10 words · ↑/↓: speed · click a word to move the cursor · select a word or phrase (or press D) for its definition</p>
+    <p class="hint muted">“📖 Pure read” (top right): a plain page — scroll freely, no buttons, position keeps up with you. Speed mode: Space: play/pause · ←/→: jump 10 words · ↑/↓: speed · click a word to move the cursor · select a word or phrase (or press D) for its definition</p>
   </section>
 
   <!-- ───────────── ZEN TYPING ───────────── -->
   <section id="view-type" class="view" hidden>
     <div class="toolbar">
       <div><h1 id="zTitle" dir="auto"></h1><p id="zMeta" class="muted"></p><p id="zSec" class="sec" hidden></p></div>
-      <a id="zSwitch" class="btn ghost" href="#/read">← Speed-read</a>
+      <div class="zen-toolbar-actions">
+        <a id="zSwitch" class="btn ghost" href="#/read">← Speed-read</a>
+        <output class="zen-wpm" aria-label="Typing speed">
+          <strong id="zWpmValue">0</strong><span>WPM</span>
+        </output>
+      </div>
     </div>
     <div class="controls card">
       <label class="chk"><input id="zIgnoreCase" type="checkbox"> Ignore case</label>
@@ -174,7 +187,9 @@
       <button id="zSkip" class="btn" title="Skip this word (Tab)">Skip ⇥</button>
       <button id="zRestart" class="btn">⏮ Restart</button>
     </div>
-    <div id="zText" class="page reading" tabindex="-1"></div>
+    <div class="zen-workspace">
+      <div id="zText" class="page reading" tabindex="-1"></div>
+    </div>
     <div class="typebox"><input id="zInput" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Typing field"></div>
     <div class="statusbar"><input id="zPos" type="range" min="0" max="0" value="0" aria-label="Position"><span id="zInfo" class="muted"></span></div>
     <p class="hint muted">Just start typing: the caret moves through the text, mistakes turn red, Backspace undoes · Space/Enter: next word · Tab: skip a word · Shift+Tab: back · Ctrl+Enter: define the current word · or select any word or phrase</p>
