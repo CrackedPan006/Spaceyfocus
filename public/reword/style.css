@@ -140,7 +140,7 @@ label.chk { display: inline-flex; align-items: center; gap: .4rem; }
     linear-gradient(
     rgba(251, 250, 240, .65),
     rgba(251, 250, 240, .65)
-  ), url("/reword/paper.webp");
+  ), url("./paper.webp");
   background-repeat: repeat, repeat, repeat;
   background-size: auto, auto, 700px 700px;
 }
