@@ -293,6 +293,9 @@ const rTotal = tk => rBase() * (settings.smart ? pauseFactor(tk) : 1);
 
 async function openReader(id, at) {
   rPause(); rvLeave();
+  const rsvpModeButton = $('#rRsvpMode');
+  rsvpModeButton.disabled = true;
+  rsvpModeButton.title = 'Loading text...';
   const t = await loadText(id);
   if (!t) { toast('That text is no longer in your library.'); location.hash = '#/library'; return; }
   LS.set('reword.last', id);
@@ -313,6 +316,8 @@ async function openReader(id, at) {
   $('#rsvpPanel').hidden = true; $('#rText').hidden = false;
   $('#view-read .controls').hidden = false; $('#rModeRead').hidden = false;
   $('#rRsvpMode').textContent = '⚡ RSVP';
+  rsvpModeButton.disabled = false;
+  rsvpModeButton.title = 'Read the current text one word at a time';
   RSVP.playing = false;
   if (settings.readerMode === 'read') rSetMode('read');   // come back in pure read mode
 }
