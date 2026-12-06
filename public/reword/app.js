@@ -256,7 +256,7 @@ function scheduleSave(S, kind, now = false) {
 }
 
 /* ───────────────────────── speed reader ───────────────────────── */
-const R = Object.assign(makeSession('#rText'), { playing: false, timer: null, wordAt: 0, ch: 0, len: 1, offs: [0], mode: 'speed', readSpans: null });
+const R = Object.assign(makeSession('#rText'), { playing: false, timer: null, wordAt: 0, ch: 0, len: 1, offs: [0], mode: 'speed', });
 let rFullscreen = false;
 /* letter-by-letter cursor: one thin bar glides over the current word, spending the word's time (60 / wpm) across its letters */
 const rCaret = document.createElement('span');
@@ -291,7 +291,7 @@ const rBase = () => 60000 / settings.wpm;
 const rTotal = tk => rBase() * (settings.smart ? pauseFactor(tk) : 1);
 
 async function openReader(id, at) {
-  rPause();
+  rPause(); rvLeave();
   const t = await loadText(id);
   if (!t) { toast('That text is no longer in your library.'); location.hash = '#/library'; return; }
   LS.set('reword.last', id);
@@ -324,32 +324,134 @@ function rShow(i, opts) {
   sessionShow(R, clamp(i, 0, R.tokens.length - 1), 'read', opts); rSetWord(); rInfo();
 }
 
-/* ── pure read mode: the whole text as one scrollable page, no buttons, no cursor ── */
-function renderAllRead() {
-  const box = $('#rText'), n = R.tokens.length;
-  let h = '';
+/* ── pure read mode: the whole text as one scrollable page, no buttons, no cursor ──
+   A long book (600 000 words) cannot be put into the page at once: one <span> per word means 600 000 elements,
+   which freezes a phone for many seconds. So the text is cut into chunks of ~500 words. Every chunk is an empty
+   block that already has the height it will have, and only the chunks near the screen are filled with words
+   (a few thousand elements at any time, however long the book is). Scrolling, the scrollbar and jumping to a part
+   work as if the whole text were there. */
+const RV_CHUNK = 500;                     // words per chunk
+const RV = { chunks: [], io: null, box: null, width: 0, timer: 0 };
+const rvChunkOf = i => {                  // the chunk that contains word i
+  const C = RV.chunks; let lo = 0, hi = C.length - 1, r = 0;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (C[m].a <= i) { r = m; lo = m + 1; } else hi = m - 1; }
+  return r;
+};
+function rvPlan() {                       // where the chunks start and end (always at a paragraph or line break when possible)
+  const T = R.tokens, n = T.length, out = [];
+  let a = 0, chars = 0;
   for (let i = 0; i < n; i++) {
-    const tk = R.tokens[i];
-    h += `<span class="w" data-i="${i}">${esc(tk.t)}</span>${esc(tk.after)}`;
+    chars += T[i].t.length + T[i].after.length;
+    const cnt = i - a + 1;
+    if (i === n - 1 || cnt >= RV_CHUNK * 3 || (cnt >= RV_CHUNK && T[i].after.indexOf('\n') !== -1)) {
+      out.push({ a, b: i + 1, chars, h: 0, on: false, el: null });
+      a = i + 1; chars = 0;
+    }
   }
-  box.innerHTML = h;
-  R.page = -2;                                          // not paged
-  R.cur = null;
-  R.readSpans = box.querySelectorAll('.w');             // static list, in document order
+  return out;
+}
+function rvText(c) {                      // chunk as one string, remembering where each word starts
+  const T = R.tokens, at = new Uint32Array(c.b - c.a);
+  let s = '';
+  for (let i = c.a; i < c.b; i++) { at[i - c.a] = s.length; s += T[i].t + T[i].after; }
+  c.at = at;
+  return s;
+}
+function rvWordTop(c, i) {                // vertical position of word i inside the scrolling box (chunk must be filled)
+  const box = RV.box, r = document.createRange(), a = c.at[i - c.a];
+  r.setStart(c.el.firstChild, a);
+  r.setEnd(c.el.firstChild, a + R.tokens[i].t.length);
+  return r.getBoundingClientRect().top - box.getBoundingClientRect().top - box.clientTop + box.scrollTop;
+}
+function rvTokAt(c, off) {                // which word contains character `off` of the chunk
+  let lo = 0, hi = c.at.length - 1, r = 0;
+  while (lo <= hi) { const m = (lo + hi) >> 1; if (c.at[m] <= off) { r = m; lo = m + 1; } else hi = m - 1; }
+  return c.a + r;
+}
+function rvFill(k, on) {                  // put the words of chunk k into the page, or take them out again
+  const c = RV.chunks[k], box = RV.box;
+  if (!c || !box || c.on === on) return;
+  const el_ = c.el;
+  if (on) {
+    const was = el_.offsetHeight;
+    el_.style.height = '';
+    el_.textContent = rvText(c);
+    c.on = true; c.h = el_.offsetHeight;
+    if (el_.offsetTop + was <= box.scrollTop) box.scrollTop += c.h - was;   // it changed size above the screen: keep your place
+  } else {
+    c.h = el_.offsetHeight;
+    el_.style.height = c.h + 'px';        // an emptied chunk keeps its height, so nothing moves
+    el_.textContent = ''; c.at = null;
+    c.on = false;
+  }
+}
+function rvScrollTo(i, frac, smooth) {    // bring word i to `frac` of the way down the page
+  const box = RV.box;
+  if (!box || !RV.chunks.length) return;
+  const k = rvChunkOf(i);
+  rvFill(k, true);
+  const c = RV.chunks[k];
+  const top = Math.max(0, rvWordTop(c, i) - box.clientHeight * frac);
+  if (smooth && Math.abs(top - box.scrollTop) < box.clientHeight * 3) box.scrollTo({ top, behavior: 'smooth' });
+  else box.scrollTop = top;               // far away: jump (a smooth scroll across a whole book would only waste time)
+}
+function rvEnter(frac = 0.3) {            // build the page for the current text and show word R.idx
+  const box = $('#rText'), n = R.tokens.length;
+  rvLeave();
+  RV.box = box;
+  RV.chunks = rvPlan();
+  const frag = document.createDocumentFragment();
+  RV.chunks.forEach((c, k) => { const d = document.createElement('div'); d.className = 'rv-chunk'; d.dataset.k = k; c.el = d; frag.append(d); });
+  box.innerHTML = ''; box.append(frag);
+  R.page = -2; R.cur = null;
+  // fill a few chunks around the start to learn how tall text is at this width and font size,
+  // then give every other chunk a height of the same proportion
+  const k0 = rvChunkOf(clamp(R.idx, 0, n - 1)), ks = [k0 - 1, k0, k0 + 1].filter(k => k >= 0 && k < RV.chunks.length);
+  ks.forEach(k => rvFill(k, true));
+  let hs = 0, cs = 0;
+  ks.forEach(k => { hs += RV.chunks[k].h; cs += RV.chunks[k].chars; });
+  const perChar = cs ? hs / cs : 0.9;
+  RV.chunks.forEach(c => { if (!c.on) c.el.style.height = Math.max(24, Math.round(c.chars * perChar)) + 'px'; });
+  rvScrollTo(clamp(R.idx, 0, n - 1), frac, false);
+  RV.width = box.clientWidth;
+  RV.io = new IntersectionObserver(entries => {      // fill what comes near the screen, empty what has gone far away
+    const near = entries.filter(e => e.isIntersecting).map(e => +e.target.dataset.k).sort((x, y) => x - y);
+    const far = entries.filter(e => !e.isIntersecting).map(e => +e.target.dataset.k);
+    near.forEach(k => rvFill(k, true));
+    far.forEach(k => rvFill(k, false));
+  }, { root: box, rootMargin: '300% 0px' });
+  RV.chunks.forEach(c => RV.io.observe(c.el));
+}
+function rvLeave() {
+  if (RV.io) { RV.io.disconnect(); RV.io = null; }
+  clearTimeout(RV.timer);
+  RV.chunks = []; RV.box = null;
+}
+function rvRelayoutSoon(force) {          // a new font size or width changes every height: measure again, at the same place
+  if (R.mode !== 'read' || !RV.box) return;
+  if (!force && RV.box.clientWidth === RV.width) return;
+  clearTimeout(RV.timer);
+  RV.timer = setTimeout(() => { if (R.mode === 'read') rvEnter(0.15); }, 250);
 }
 let rScrollTimer;
 /** While freely scrolling, follow the user's position: the first word near the top of the viewport becomes the cursor. */
 function rReadScroll() {
-  if (R.mode !== 'read' || !R.readSpans || !R.readSpans.length) return;
+  if (R.mode !== 'read' || !RV.chunks.length) return;
   clearTimeout(rScrollTimer);
   rScrollTimer = setTimeout(() => {
-    const box = $('#rText'), spans = R.readSpans;
-    const target = box.scrollTop + box.clientHeight * 0.15;
-    let lo = 0, hi = spans.length - 1, ans = 0;         // binary search by vertical position
-    while (lo <= hi) {
-      const m = (lo + hi) >> 1;
-      if (spans[m].offsetTop <= target) { ans = m; lo = m + 1; } else hi = m - 1;
-    }
+    const box = RV.box, C = RV.chunks;
+    if (R.mode !== 'read' || !box || !C.length) return;
+    const y = box.scrollTop + box.clientHeight * 0.15;
+    let lo = 0, hi = C.length - 1, k = 0;                // which chunk, by vertical position
+    while (lo <= hi) { const m = (lo + hi) >> 1; if (C[m].el.offsetTop <= y) { k = m; lo = m + 1; } else hi = m - 1; }
+    const c = C[k];
+    let ans;
+    if (c.on) {
+      let l = c.a, h = c.b - 1; ans = c.a;
+      while (l <= h) { const m = (l + h) >> 1; if (rvWordTop(c, m) <= y) { ans = m; l = m + 1; } else h = m - 1; }
+    } else ans = c.a + Math.floor((y - c.el.offsetTop) / Math.max(1, c.el.offsetHeight) * (c.b - c.a));   // not filled yet: estimate
+    if (box.scrollTop + box.clientHeight >= box.scrollHeight - 4) ans = R.tokens.length - 1;               // at the very end
+    ans = clamp(ans, 0, R.tokens.length - 1);
     if (ans !== R.idx) {
       R.idx = ans;
       rInfo(); updateSecLabel(R, $('#rSec')); scheduleSave(R, 'read');
@@ -369,10 +471,9 @@ function rSetMode(mode) {
   rCaret.style.display = 'none';
   if (read) {
     rPause();
-    renderAllRead();
-    const sp = R.readSpans[R.idx], box = $('#rText');
-    if (sp) box.scrollTop = Math.max(0, sp.offsetTop - box.clientHeight * 0.3);
+    rvEnter(0.3);
   } else {
+    rvLeave();
     R.page = -1; R.cur = null;
     sessionShow(R, R.idx, 'read');
     rSetWord();
@@ -383,6 +484,7 @@ function rSetFullscreen(fullscreen) {
   rFullscreen = fullscreen;
   $('#rText').classList.toggle('fullscreen', fullscreen);
   $('#rFullscreenExit').hidden = !fullscreen;
+  requestAnimationFrame(() => rvRelayoutSoon(true));       // the page changes size
 }
 function rPlayLabel() { $('#rPlay').textContent = R.playing ? '⏸ Pause' : '▶ ' + (R.idx > 0 ? 'Resume' : 'Start'); }
 function rPlay() {
@@ -414,7 +516,7 @@ function rTick() {
   }
   rSchedule();
 }
-function readerLeave() { rPause(); scheduleSave(R, 'read', true); }
+function readerLeave() { rPause(); rvLeave(); scheduleSave(R, 'read', true); }
 
 function setWpm(v) {
   settings.wpm = clamp(Math.round(+v) || 300, 30, 2000);
@@ -423,6 +525,8 @@ function setWpm(v) {
 }
 function bindReader() {
   window.addEventListener('resize', rMoveCaret);
+  window.addEventListener('resize', () => rvRelayoutSoon(false));
+  ['#setSize', '#setFont'].forEach(q => ['input', 'change'].forEach(ev => $(q).addEventListener(ev, () => rvRelayoutSoon(true))));
   ['#setSize', '#setFont'].forEach(q => ['input', 'change'].forEach(ev => $(q).addEventListener(ev, () => requestAnimationFrame(rMoveCaret))));
   $('#rPlay').onclick = () => (R.playing ? rPause() : rPlay());
   $('#rBack').onclick = () => rShow(R.idx - 10);
@@ -435,8 +539,7 @@ function bindReader() {
     const i = clamp(+e.target.value, 0, R.tokens.length - 1);
     if (R.mode === 'read') {                          // slider scrolls the page in pure read mode
       R.idx = i; rInfo(); updateSecLabel(R, $('#rSec')); scheduleSave(R, 'read');
-      const sp = R.readSpans && R.readSpans[i], box = $('#rText');
-      if (sp) box.scrollTop = Math.max(0, sp.offsetTop - box.clientHeight * 0.3);
+      rvScrollTo(i, 0.3, false);
     } else rShow(i, { noScroll: false });
   };
   // hand keyboard focus back to the page after using a control, so Space/arrows keep working
@@ -737,7 +840,14 @@ function speak(text, lang) {
   speechSynthesis.cancel(); speechSynthesis.speak(u);
 }
 
-function tokenIndex(node) {
+function tokenIndex(node,offset) {
+  const host = node.nodeType === 3 ? node.parentElement : node;
+  const chunk = host && host.closest && host.closest('.rv-chunk');
+  if (chunk) {
+    const c = RV.chunks[+chunk.dataset.k];
+    if (!c || !c.at) return null;
+    return node.nodeType === 3 ? rvTokAt(c, offset) : offset ? c.b - 1 : c.a;
+  }
   const base = node.nodeType === 3 ? node.parentElement : node;
   const w = base && base.closest && base.closest('[data-i]');
   if (w) return +w.dataset.i;
@@ -846,7 +956,8 @@ function checkSelection() {
   if (!box.contains(range.commonAncestorContainer)) return;
   const term = core(sel.toString().replace(/\s+/g, ' ').trim());
   if (!term || term.length > 80 || term.split(' ').length > 8) return;
-  openDefine({ term, rect: range.getBoundingClientRect(), i0: tokenIndex(range.startContainer), i1: tokenIndex(range.endContainer) });
+  openDefine({ term, rect: range.getBoundingClientRect(), i0: tokenIndex(range.startContainer, range.startOffset),
+i1: tokenIndex(range.endContainer, Math.max(0, range.endOffset - 1)) });
 }
 
 /* ───────────────────────── library ───────────────────────── */
@@ -1489,10 +1600,9 @@ function jumpTok(tok) {
   tok = clamp(tok, 0, sessionNow().tokens.length - 1);
   if (current === 'read') {
     if (R.mode === 'read') {
-      const sp = R.readSpans && R.readSpans[tok], box = $('#rText');
       R.idx = tok; rInfo(); updateSecLabel(R, $('#rSec')); scheduleSave(R, 'read');
-      if (sp) box.scrollTo({ top: Math.max(0, sp.offsetTop - box.clientHeight * 0.2), behavior: 'smooth' });
-      box.focus({ preventScroll: true });
+      rvScrollTo(tok, 0.2, true);
+      $('#rText').focus({ preventScroll: true });
       return;
     }
     rPause(); rShow(tok); $('#rText').focus({ preventScroll: true });

@@ -269,3 +269,6 @@ label.chk { display: inline-flex; align-items: center; gap: .4rem; }
   .switchrow { width: 100%; justify-content: flex-start; }
   #view-type, a[href^="#/type"] { display: none !important; }
 }
+
+/* pure read mode draws the text in chunks (see rvEnter): the app keeps your place itself, so the browser must not as well */
+#rText.readmode { overflow-anchor: none; }
