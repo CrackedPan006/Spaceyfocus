@@ -272,3 +272,64 @@ label.chk { display: inline-flex; align-items: center; gap: .4rem; }
 
 /* pure read mode draws the text in chunks (see rvEnter): the app keeps your place itself, so the browser must not as well */
 #rText.readmode { overflow-anchor: none; }
+
+/* parts menu: expandable tree */
+.prow { display: flex; align-items: stretch; padding-inline-start: calc(var(--lvl, 0) * 1rem); }
+.prow .part { flex: 1; width: auto; min-width: 0; padding-inline-start: .5rem; }
+.twisty { flex: 0 0 2.2rem; display: flex; align-items: center; justify-content: center; background: none; border: 0; color: var(--muted);
+  font-size: 1.4rem; line-height: 1; cursor: pointer; }
+button.twisty::before { content: ""; width: .55rem; height: .55rem; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg); transition: transform .15s; }
+button.twisty { font-size: 0; }
+button.twisty.open::before { transform: rotate(45deg); }
+
+
+/* RSVP (rapid serial visual presentation) reader */
+.rsvp-panel { min-height: min(58vh, 34rem); display: flex; flex-direction: column; justify-content: space-between; gap: 1.25rem; }
+.rsvp-topline { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.rsvp-stage {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center; width: min(100%, 48rem); min-height: 15rem; margin: auto;
+  font: clamp(2rem, 6vw, 4rem)/1.2 var(--font-read); font-variant-ligatures: none;
+}
+.rsvp-side { min-width: 0; overflow: hidden; white-space: pre; }
+.rsvp-stage .rsvp-side:first-child { text-align: right; }
+.rsvp-stage .rsvp-side:last-child { text-align: left; }
+.rsvp-focus { color: var(--accent); font-weight: 700; text-decoration: underline; text-decoration-thickness: .07em; text-underline-offset: .12em; }
+.rsvp-controls { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: .6rem; }
+.rsvp-speed { display: flex; align-items: center; gap: .5rem; margin-left: .75rem; }
+.rsvp-speed input { width: clamp(7rem, 20vw, 12rem); }
+.rsvp-hint { text-align: center; font-size: .85rem; margin: 0; }
+@media (max-width: 640px) {
+  .rsvp-panel { min-height: 52vh; padding: .8rem; }
+  .rsvp-stage { min-height: 12rem; font-size: clamp(1.7rem, 8vw, 3rem); }
+  .rsvp-speed { width: 100%; justify-content: center; margin: .4rem 0 0; }
+}
+
+
+/* RSVP fullscreen: use the same expand-screen control as Pure read. */
+#rsvpPanel.fullscreen {
+  position: fixed; inset: 0; z-index: 100; display: flex;
+  width: 100vw; height: 100vh; height: 100dvh; max-height: none; min-height: 0;
+  box-sizing: border-box; overflow: auto; margin: 0;
+  padding: calc(3.25rem + env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right))
+    calc(1.25rem + env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+  border: 0; border-radius: 0;
+}
+#rsvpPanel.fullscreen .rsvp-stage {
+  flex: 1; min-height: 0; width: min(100%, 64rem); font-size: clamp(2.5rem, 9vw, 6rem);
+}
+#rsvpPanel.fullscreen .rsvp-controls { padding-bottom: .5rem; }
+@media (max-width: 640px) {
+  #rsvpPanel.fullscreen { gap: .75rem; padding-top: calc(3.5rem + env(safe-area-inset-top)); }
+  #rsvpPanel.fullscreen .rsvp-stage { min-height: 0; font-size: clamp(2rem, 10vw, 4rem); }
+  #rsvpPanel.fullscreen .rsvp-topline { min-height: 2.5rem; }
+}
+
+::highlight(rsvp-focus) {
+  color: var(--accent);
+  background: rgba(22, 163, 74, 0.18);
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-decoration-thickness: 2px;
+}

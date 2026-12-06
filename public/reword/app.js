@@ -103,8 +103,9 @@ function prepareText(o) {
   if (!raw) throw new Error('This text is empty.');
   const lang = !o.lang || o.lang === 'auto' ? detectLang(raw) : o.lang;
   let an;
-  try { an = analyzeStructure(raw, { headings: o.headings, lang }); }
+  try { an = analyzeStructure(raw, { headings: o.headings, outline: o.outline, lang }); }
   catch (e) { console.warn('structure analysis failed', e); an = { sections: [{ id: 's0', title: 'Full text', kind: 'main', level: 1, start: 0 }], startOffset: 0, confidence: 'none', dominant: '' }; }
+  if (o.outline) console.info('[Reword] PDF outline', an.dominant === 'outline' ? 'USED' : 'NOT used (fell back to heading detection)', '—', o.outline.length, 'entries');
   let content = '';
   const starts = an.sections.map((s, i) => {
     const a = i === 0 ? 0 : s.start, b = i + 1 < an.sections.length ? an.sections[i + 1].start : raw.length;
@@ -309,6 +310,10 @@ async function openReader(id, at) {
   rSetWord();
   rInfo(); rPlayLabel();
   R.mode = 'speed';
+  $('#rsvpPanel').hidden = true; $('#rText').hidden = false;
+  $('#view-read .controls').hidden = false; $('#rModeRead').hidden = false;
+  $('#rRsvpMode').textContent = '⚡ RSVP';
+  RSVP.playing = false;
   if (settings.readerMode === 'read') rSetMode('read');   // come back in pure read mode
 }
 function rInfo() {
@@ -483,8 +488,11 @@ function rSetMode(mode) {
 function rSetFullscreen(fullscreen) {
   rFullscreen = fullscreen;
   $('#rText').classList.toggle('fullscreen', fullscreen);
+  $('#rsvpPanel').classList.toggle('fullscreen', fullscreen && R.mode === 'rsvp');
   $('#rFullscreenExit').hidden = !fullscreen;
-  requestAnimationFrame(() => rvRelayoutSoon(true));       // the page changes size
+  $('#rFullscreen').setAttribute('aria-label', fullscreen ? 'Exit full screen' : 'Fill screen');
+  $('#rFullscreen').title = fullscreen ? 'Exit full screen' : 'Fill screen';
+  requestAnimationFrame(() => { if (R.mode === 'read') rvRelayoutSoon(true); });
 }
 function rPlayLabel() { $('#rPlay').textContent = R.playing ? '⏸ Pause' : '▶ ' + (R.idx > 0 ? 'Resume' : 'Start'); }
 function rPlay() {
@@ -516,7 +524,110 @@ function rTick() {
   }
   rSchedule();
 }
-function readerLeave() { rPause(); rvLeave(); scheduleSave(R, 'read', true); }
+const RSVP = { playing: false, timer: null, returnMode: 'speed' };
+
+function rsvpRender() {
+  if (!R.tokens.length) return;
+  const word = R.tokens[R.idx]?.t || '';
+  const chars = Array.from(word);
+const pivot = Math.min(chars.length - 1, Math.floor(Math.max(0, chars.length - 1) * 0.35));
+
+if (isRTL(R.text?.lang)) {
+  const focus = $('#rsvpFocus');
+
+  focus.textContent = word;
+
+  // Highlight the focus character without breaking Arabic shaping.
+  if (window.CSS?.highlights && window.Highlight) {
+    const start = chars.slice(0, pivot).join('').length;
+    const range = document.createRange();
+
+    range.setStart(focus.firstChild, start);
+    range.setEnd(focus.firstChild, start + chars[pivot].length);
+
+    CSS.highlights.set('rsvp-focus', new Highlight(range));
+  }
+
+  $('#rsvpBefore').textContent = '';
+  $('#rsvpAfter').textContent = '';
+} else {
+  $('#rsvpBefore').textContent = chars.slice(0, pivot).join('');
+  $('#rsvpFocus').textContent = chars[pivot] || '';
+  $('#rsvpAfter').textContent = chars.slice(pivot + 1).join('');
+}
+  $('#rsvpStage').dir = dirFor(R.text?.lang);
+  $('#rsvpWpm').value = settings.wpm;
+  $('#rsvpWpmValue').textContent = settings.wpm;
+  $('#rsvpPlay').textContent = RSVP.playing ? 'Pause' : (R.idx > 0 ? 'Resume' : 'Start');
+  rInfo();
+}
+function rsvpPause() {
+  clearTimeout(RSVP.timer); RSVP.timer = null;
+  RSVP.playing = false;
+  if (R.text) scheduleSave(R, 'read', true);
+  if ($('#rsvpPanel') && !$('#rsvpPanel').hidden) rsvpRender();
+}
+function rsvpSchedule() {
+  if (!RSVP.playing) return;
+  const tk = R.tokens[R.idx];
+  const delay = 60000 / settings.wpm * (settings.smart ? pauseFactor(tk) : 1);
+  RSVP.timer = setTimeout(rsvpTick, delay);
+}
+function rsvpTick() {
+  if (!RSVP.playing) return;
+  if (R.idx >= R.tokens.length - 1) {
+    rsvpPause();
+    toast('You reached the end.');
+    return;
+  }
+  R.idx++;
+  rsvpRender();
+  scheduleSave(R, 'read');
+  rsvpSchedule();
+}
+function rsvpPlay() {
+  if (!R.text || RSVP.playing) return;
+  if (R.idx >= R.tokens.length - 1) R.idx = 0;
+  RSVP.playing = true;
+  rsvpRender();
+  rsvpSchedule();
+}
+function rsvpEnter() {
+  if (!R.text || R.mode === 'rsvp') return;
+  RSVP.returnMode = R.mode === 'read' ? 'read' : 'speed';
+  rPause();
+  rvLeave();
+  R.mode = 'rsvp';
+  rCaret.style.display = 'none';
+  $('#view-read .controls').hidden = true;
+  $('#rText').hidden = true;
+  $('#rsvpPanel').hidden = false;
+  $('#rModeRead').hidden = true;
+  $('#rFullscreen').hidden = false;
+  $('#rRsvpMode').textContent = '⚡ RSVP active';
+  rsvpRender();
+}
+function rsvpExit() {
+  if (R.mode !== 'rsvp') return;
+  rsvpPause();
+  if (rFullscreen) {
+    if (history.state && history.state.rewordReaderFullscreen) history.back();
+    else rSetFullscreen(false);
+  }
+  $('#rsvpPanel').hidden = true;
+  $('#rText').hidden = false;
+  $('#view-read .controls').hidden = false;
+  $('#rModeRead').hidden = false;
+  $('#rFullscreen').hidden = true;
+  $('#rRsvpMode').textContent = '⚡ RSVP';
+  R.mode = 'speed';
+  R.page = -1; R.cur = null;
+  sessionShow(R, R.idx, 'read');
+  rSetWord();
+  if (RSVP.returnMode === 'read') rSetMode('read');
+  else rInfo();
+}
+function readerLeave() { rPause(); rsvpPause(); rvLeave(); scheduleSave(R, 'read', true); }
 
 function setWpm(v) {
   settings.wpm = clamp(Math.round(+v) || 300, 30, 2000);
@@ -540,12 +651,23 @@ function bindReader() {
     if (R.mode === 'read') {                          // slider scrolls the page in pure read mode
       R.idx = i; rInfo(); updateSecLabel(R, $('#rSec')); scheduleSave(R, 'read');
       rvScrollTo(i, 0.3, false);
+    } else if (R.mode === 'rsvp') {
+      rsvpPause(); R.idx = i; rsvpRender(); scheduleSave(R, 'read');
     } else rShow(i, { noScroll: false });
   };
   // hand keyboard focus back to the page after using a control, so Space/arrows keep working
   $('.controls', $('#view-read')).addEventListener('click', e => { const b = e.target.closest('button'); if (b) b.blur(); });
   ['#rWpm', '#rPos', '#rWpmNum'].forEach(s => $(s).addEventListener('change', e => e.target.blur()));
-  $('#rModeRead').onclick = () => rSetMode(R.mode === 'read' ? 'speed' : 'read');
+  $('#rModeRead').onclick = () => {
+    if (R.mode === 'rsvp') rsvpExit();
+    rSetMode(R.mode === 'read' ? 'speed' : 'read');
+  };
+  $('#rRsvpMode').onclick = () => R.mode === 'rsvp' ? rsvpExit() : rsvpEnter();
+  $('#rsvpExit').onclick = rsvpExit;
+  $('#rsvpPlay').onclick = () => RSVP.playing ? rsvpPause() : rsvpPlay();
+  $('#rsvpBack').onclick = () => { rsvpPause(); R.idx = clamp(R.idx - 10, 0, R.tokens.length - 1); rsvpRender(); scheduleSave(R, 'read', true); };
+  $('#rsvpForward').onclick = () => { rsvpPause(); R.idx = clamp(R.idx + 10, 0, R.tokens.length - 1); rsvpRender(); scheduleSave(R, 'read', true); };
+  $('#rsvpWpm').oninput = e => { setWpm(e.target.value); rsvpRender(); if (RSVP.playing) { clearTimeout(RSVP.timer); rsvpSchedule(); } };
   $('#rFullscreen').onclick = () => {
     const state = history.state && typeof history.state === 'object' ? history.state : {};
     history.pushState({ ...state, rewordReaderFullscreen: true }, '');
@@ -1149,6 +1271,43 @@ function htmlExtract(html) {
   return { text: doc.body ? doc.body.textContent : '', headings, title };
 }
 
+/* The PDF's own outline (bookmarks): [{ title, depth, page (0-based), y }] for every entry that points somewhere. */
+async function pdfOutlineTargets(pdf) {
+  const tree = await pdf.getOutline();
+  if (!tree || !tree.length) return [];
+  const firstDest = n => n.dest || (n.items || []).map(firstDest).find(Boolean) || null;   // a group without a link of its own: use its first child
+  const flat = [];
+  (function walk(items, depth) {
+    for (const it of items) {
+      if (flat.length >= 4000) return;
+      flat.push({ title: clean1(it.title || ''), depth, dest: it.dest || firstDest(it) });
+      if (it.items && it.items.length && depth < 7) walk(it.items, depth + 1);
+    }
+  })(tree, 0);
+  const pageCache = new Map(), out = [];
+  for (const f of flat) {
+    if (!f.title || !f.dest) continue;                             // web links and empty entries are skipped
+    try {
+      let d = f.dest;
+      if (typeof d === 'string') d = await pdf.getDestination(d);   // named destination
+      if (!Array.isArray(d) || !d.length) continue;
+      const r = d[0];
+      let page;
+      if (typeof r === 'number') page = r;
+      else if (r && typeof r === 'object') {
+        const k = r.num + ':' + r.gen;
+        if (!pageCache.has(k)) pageCache.set(k, await pdf.getPageIndex(r));
+        page = pageCache.get(k);
+      } else continue;
+      if (!(page >= 0 && page < pdf.numPages)) continue;
+      const kind = d[1] && d[1].name;                                // where on the page (PDF y axis points up)
+      const y = kind === 'XYZ' ? d[3] : kind === 'FitH' || kind === 'FitBH' ? d[2] : kind === 'FitR' ? d[5] : null;
+      out.push({ title: f.title, depth: f.depth, page, y: typeof y === 'number' ? y : null });
+    } catch { /* a broken bookmark: skip it */ }
+  }
+  return out;
+}
+
 async function pdfToText(buf, progress) {
   await needPdf();
   pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
@@ -1167,6 +1326,7 @@ async function pdfToText(buf, progress) {
       if (cur && Math.abs(y - cur.y) <= Math.max(2, cur.size * 0.5)) {
         const tol = Math.max(cur.size, size) * 0.15;
         const touching = Math.abs(x - cur.maxX) <= tol || Math.abs(x + w - cur.minX) <= tol;   // left-to-right or right-to-left
+        if (!touching && x - cur.maxX > Math.max(cur.size, size) * 3 && /^\s*(\d{1,4}|[ivxlc]{1,7})\s*$/i.test(it.str)) cur.tab = true;   // a page number far to the right: a contents line
         cur.text += (touching || /\s$/.test(cur.text) || /^\s/.test(it.str) ? '' : ' ') + it.str;
         cur.minX = Math.min(cur.minX, x); cur.maxX = Math.max(cur.maxX, x + w); cur.size = Math.max(cur.size, size);
       } else {
@@ -1200,9 +1360,48 @@ async function pdfToText(buf, progress) {
     }
   });
 
+  /* 3b ── the PDF's own outline: find the line each bookmark points at (by title on the target page, else by position) */
+  const OKEY = t => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const live = pi => pages[pi].filter(l => !l.furn);
+  let targets = [];
+  try { targets = await pdfOutlineTargets(pdf); } catch { targets = []; }
+  const exactAt = [], anchors = [];
+  targets.forEach((e, ei) => {
+    const tk = OKEY(e.title);
+    let ls = live(e.page), hit = null;
+    if (tk) {
+      let best = null;
+      for (let i = 0; i < ls.length; i++) {
+        for (let n = 1; n <= 3 && i + n <= ls.length; n++) {           // a title can wrap over up to 3 lines
+          const jk = OKEY(ls.slice(i, i + n).map(x => x.text).join(' '));
+          if (jk && (jk === tk || (jk.length <= tk.length + 12 && (jk.endsWith(' ' + tk) || jk.startsWith(tk + ' '))))) {
+            const d = e.y == null ? i : Math.abs(ls[i].y - e.y);
+            if (!best || d < best.d) best = { i, n, d };
+            break;
+          }
+        }
+      }
+      if (best) hit = { lines: ls.slice(best.i, best.i + best.n), exact: true };
+    }
+    if (!hit) {                                                          // title not found there: use the position, or the top of the page
+      let pi = e.page;
+      while (!ls.length && ++pi < pages.length) ls = live(pi);
+      if (!ls.length) return;
+      let at = ls[0];
+      if (e.y != null) { let c = null; for (const l of ls) if (l.y <= e.y + l.size && (!c || l.y > c.y)) c = l; if (c) at = c; }
+      hit = { lines: [at], exact: false };
+    }
+    exactAt[ei] = hit.exact;
+    hit.lines.forEach((l, k) => {
+      if (k === 0) (l.anchors = l.anchors || []).push(ei); else l.cont = true;
+      if (hit.exact) l.head = true;                                      // a matched title is a heading block of its own
+    });
+  });
+
   /* 4 ── paragraphs (line gaps), big-font lines become their own heading blocks */
   const out = [], headings = [], hs = new Set();
-  let para = '', lastTerminal = false;
+  let para = '', lastTerminal = false, prevLine = '', prevTab = false;
+  const LEAD = /(?:[.·•…]\s*){4,}\s*(?:\d{1,4}|[ivxlc]{1,7})$/i;   // "Title ....... 415": a contents line
   const flush = () => { if (para) out.push(para); para = ''; };
   const big = l => l.size >= bodySize * 1.18 && l.text.length <= 120;
   pages.forEach(pg => {
@@ -1211,31 +1410,40 @@ async function pdfToText(buf, progress) {
     gaps.sort((a, b) => a - b);
     const med = gaps.length ? gaps[gaps.length >> 1] : bodySize * 1.3;
     lines.forEach((l, i) => {
-      if (big(l)) {
+      if (l.anchors) { flush(); l.anchors.forEach(ei => anchors.push({ ei, block: out.length })); }   // an outline entry starts a new block here
+      if (big(l) || l.head) {
         const prev = out.length && !para ? out[out.length - 1] : null;
-        if (prev && prev.heading && Math.abs(prev.size - l.size) < 0.6) { prev.text += '\n' + l.text; prev.hint.text += ' ' + l.text; return; }
+        if (!l.anchors && prev && prev.heading && (l.cont || Math.abs(prev.size - l.size) < 0.6)) { prev.text += '\n' + l.text; prev.hint.text += ' ' + l.text; return; }
         flush();
         const h = { text: l.text, heading: true, size: l.size, hint: { text: l.text, size: l.size } };
-        out.push(h); headings.push(h.hint); hs.add(Math.round(l.size * 2) / 2);
+        out.push(h);
+        if (big(l)) { headings.push(h.hint); hs.add(Math.round(l.size * 2) / 2); }
         lastTerminal = true; return;
       }
       const gap = i > 0 ? lines[i - 1].y - l.y : 0;
       const newPara = !para || (i > 0 && gap > med * 1.45) || (i === 0 && lastTerminal && /^\p{Lu}/u.test(l.text));
       if (newPara) { flush(); para = l.text; }
       else if (/\p{L}-$/u.test(para) && /^\p{Ll}/u.test(l.text)) para = para.slice(0, -1) + l.text;   // re-join words hyphenated at the line end
-      else para += ' ' + l.text;
-      lastTerminal = /[.!?:;"”’»)]$/.test(l.text);
+      else para += (l.tab || prevTab || LEAD.test(l.text) || LEAD.test(prevLine) ? '\n' : ' ') + l.text;
+      lastTerminal = /[.!?:;"”’»)]$/.test(l.text); prevLine = l.text; prevTab = !!l.tab;
     });
   });
   flush();
   const sizes = [...hs].sort((a, b) => b - a);
   headings.forEach(h => { h.level = Math.min(3, sizes.indexOf(Math.round(h.size * 2) / 2) + 1); });
   let content = out.map(b => (typeof b === 'string' ? b : b.text)).join('\n\n');
+  let at = 0;                                                            // character offset of every block, for the outline
+  const blockAt = out.map(b => { const o = at; at += (typeof b === 'string' ? b : b.text).length + 2; return o; });
+  const outline = anchors.filter(a => a.block < out.length).map(a => ({
+    title: targets[a.ei].title, depth: targets[a.ei].depth, exact: !!exactAt[a.ei], start: blockAt[a.block],
+    snippet: (typeof out[a.block] === 'string' ? out[a.block] : out[a.block].text).slice(0, 40),
+  }));
   if (furn.length) content += '\n\nPage headers, footers & page numbers\n\n' + furn.join('\n');
   if (content.replace(/\s/g, '').length < 20) throw new Error('this PDF has no selectable text (it may be a scanned image)');
   let info = {};
   try { info = (await pdf.getMetadata()).info || {}; } catch { /* no metadata */ }
-  return { title: info.Title || '', author: info.Author || '', lang: '', content, headings };
+  console.info('[Reword] PDF bookmarks:', targets.length, 'found,', outline.length, 'placed in the text');
+  return { title: info.Title || '', author: info.Author || '', lang: '', content, headings, outline: outline.length >= 3 ? outline : null, bookmarks: [targets.length, outline.length] };
 }
 
 async function docxToText(buf) {
@@ -1401,14 +1609,14 @@ function bindLibrary() {
       else info = { content: await f.text() };
       text = info.content;
       $('#toast').hidden = true;
-      pending = { author: info.author || '', headings: info.headings || [] };
+      pending = { author: info.author || '', headings: info.headings || [], outline: info.outline || null, pdf: ext === 'pdf', bm: info.bookmarks || [0, 0] };
       $('#addText').value = text;
       $('#addTitle').value = info.title || f.name.replace(/\.[^.]+$/, '');
       $('#addLang').value = info.lang && LANGS.some(l => l[0] === info.lang) ? info.lang : 'auto';
       $('#addPreserve').checked = false;
     } catch (err) { $('#toast').hidden = true; toast('Could not read that file: ' + err.message, 6000); }
   };
-  $('#addText').addEventListener('input', () => { pending.headings = []; });   // hints no longer match edited text
+  $('#addText').addEventListener('input', () => { pending.headings = []; pending.outline = null; });   // hints no longer match edited text
 
   const kindOpts = Object.entries(KIND_LABEL).map(([k, v]) => `<option value="${k}">${v}</option>`).join('');
   function ipRender() {
@@ -1418,10 +1626,11 @@ function bindLibrary() {
     pill.className = 'pill ' + conf;
     const counts = { front: 0, main: 0, back: 0, other: 0 };
     secs.forEach(s => counts[s.kind]++);
-    $('#ipNote').textContent = conf === 'low' || conf === 'none'
+    $('#ipNote').textContent = (m.struct.dominant === 'outline' ? 'The parts below come from the PDF’s own outline (its bookmarks). '
+      : pending.pdf ? (pending.bm && pending.bm[0] ? `This PDF has ${pending.bm[0]} bookmarks, but only ${pending.bm[1]} could be placed in the text, so the parts were guessed from the headings instead. ` : 'This PDF has no outline (bookmarks), so the parts were guessed from the headings. ') : '') + (conf === 'low' || conf === 'none'
       ? 'I am not sure how this document is organised, so nothing is skipped by default. Check the list, adjust anything that looks wrong, and choose where to start.'
       : `${secs.length} parts found: ${counts.main} main, ${counts.front} front matter, ${counts.back} back matter${counts.other ? ', ' + counts.other + ' other' : ''}. ` +
-        'Nothing is deleted — front and back matter stay available under “Parts” while you read.' + (conf === 'medium' ? ' Please double-check the list.' : '');
+        'Nothing is deleted — front and back matter stay available under “Parts” while you read.' + (conf === 'medium' ? ' Please double-check the list.' : ''));
     const sel = $('#ipStart');
     sel.replaceChildren(new Option('Beginning of the document (nothing skipped)', '-1'),
       ...secs.map((s, i) => new Option(`${' '.repeat(s.level - 1)}${s.title.slice(0, 70)} — ${KIND_LABEL[s.kind]}`, String(i))));
@@ -1465,7 +1674,7 @@ function bindLibrary() {
     try {
       await new Promise(r => setTimeout(r, 0));                 // let the button repaint before the (sync) analysis
       prep = prepareText({
-        id: 'my-' + Date.now().toString(36), title: $('#addTitle').value.trim() || 'Untitled', author: pending.author, headings: pending.headings,
+        id: 'my-' + Date.now().toString(36), title: $('#addTitle').value.trim() || 'Untitled', author: pending.author, headings: pending.headings, outline: pending.outline,
         lang: $('#addLang').value, kind: 'text', source: 'upload', content, preserve: $('#addPreserve').checked,
       });
       startTouched = false;
@@ -1580,20 +1789,42 @@ function updateSecLabel(S, el_) {
   if (el_.textContent !== txt) el_.textContent = txt;
   el_.hidden = false;
 }
-let partsFilter = 'all';
-function renderParts() {
+let partsFilter = 'all', partsOpen = new Set(), partsOpenFor = null;
+function partsParents(secs) {                      // parent of every section, worked out from the levels
+  const parent = [], stack = [];
+  secs.forEach((s, i) => {
+    while (stack.length && secs[stack[stack.length - 1]].level >= s.level) stack.pop();
+    parent[i] = stack.length ? stack[stack.length - 1] : -1; stack.push(i);
+  });
+  return parent;
+}
+function renderParts(keepScroll) {
   const S = sessionNow(), secs = S.text.sections || [], here = secAt(secs, Math.min(S.idx, S.tokens.length - 1));
-  const n = S.tokens.length, conf = (S.text.struct || {}).confidence;
+  const n = S.tokens.length, conf = (S.text.struct || {}).confidence, parent = partsParents(secs);
   $('#partsNote').textContent = secs.length < 2
     ? 'No separate parts were detected in this text.'
     : conf === 'low' || conf === 'none' ? 'The structure of this text is uncertain — treat these parts as suggestions.' : `${secs.length} parts. Pick one to jump straight to it.`;
   $$('#partsFilter button').forEach(b => b.classList.toggle('on', b.dataset.f === partsFilter));
-  $('#partsList').innerHTML = secs.map((s, i) => (partsFilter === 'all' || s.kind === partsFilter || i === here) ? `<li>
-    <button class="part kind-${s.kind}${i === here ? ' now' : ''}" data-tok="${s.tok}" style="--lvl:${s.level - 1}">
-      <span dir="auto">${esc(s.title.slice(0, 90))}</span><small>${KIND_LABEL[s.kind]} · ${Math.round(s.tok / n * 100)}%</small></button></li>` : '').join('');
-  const cur = $('#partsList .now'); if (cur) cur.scrollIntoView({ block: 'center' });
+  const vis = i => {
+    if (partsFilter !== 'all') return secs[i].kind === partsFilter || i === here;
+    for (let p = parent[i]; p >= 0; p = parent[p]) if (!partsOpen.has(p)) return false;
+    return true;
+  };
+  $('#partsList').innerHTML = secs.map((s, i) => !vis(i) ? '' : `<li class="prow" style="--lvl:${s.level - 1}">
+    ${partsFilter === 'all' && secs[i + 1] && secs[i + 1].level > s.level
+      ? `<button class="twisty${partsOpen.has(i) ? ' open' : ''}" data-toggle="${i}" aria-expanded="${partsOpen.has(i)}" aria-label="Show or hide the parts inside">›</button>` : '<span class="twisty"></span>'}
+    <button class="part kind-${s.kind}${i === here ? ' now' : ''}" data-tok="${s.tok}">
+      <span dir="auto">${esc(s.title.slice(0, 90))}</span><small>${KIND_LABEL[s.kind]} · ${Math.round(s.tok / n * 100)}%</small></button></li>`).join('');
+  if (!keepScroll) { const cur = $('#partsList .now'); if (cur) cur.scrollIntoView({ block: 'center' }); }
 }
-function openParts() { if (!sessionNow().text) return; $('#parts').hidden = false; renderParts(); }
+function openParts() {
+  const S = sessionNow(); if (!S.text) return;
+  const secs = S.text.sections || [];
+  if (partsOpenFor !== S.text) { partsOpen.clear(); partsOpenFor = S.text; }
+  const parent = partsParents(secs);                          // open the path down to where you are reading
+  if (secs.length) for (let p = parent[secAt(secs, Math.min(S.idx, S.tokens.length - 1))]; p >= 0; p = parent[p]) partsOpen.add(p);
+  $('#parts').hidden = false; renderParts();
+}
 function closeParts() { $('#parts').hidden = true; }
 function jumpTok(tok) {
   closeParts();
@@ -1625,7 +1856,11 @@ function bindParts() {
   });
   $('#partsClose').onclick = closeParts;
   $('#partsWhole').onclick = () => jumpTok(0);
-  $('#partsList').addEventListener('click', e => { const b = e.target.closest('[data-tok]'); if (b) jumpTok(+b.dataset.tok); });
+  $('#partsList').addEventListener('click', e => {
+    const t = e.target.closest('[data-toggle]');
+    if (t) { const i = +t.dataset.toggle; partsOpen.has(i) ? partsOpen.delete(i) : partsOpen.add(i); renderParts(true); return; }
+    const b = e.target.closest('[data-tok]'); if (b) jumpTok(+b.dataset.tok);
+  });
   $('#partsFilter').addEventListener('click', e => { const b = e.target.closest('[data-f]'); if (b) { partsFilter = b.dataset.f; renderParts(); } });
 }
 
@@ -1672,6 +1907,16 @@ function bindGlobal() {
     if (R.mode === 'read') return;                    // pure read: keys belong to the browser (scroll, find…)
     if (/^(INPUT|TEXTAREA|SELECT|BUTTON|A|SUMMARY)$/.test(e.target.tagName)) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (R.mode === 'rsvp') {
+      switch (e.key) {
+        case ' ': e.preventDefault(); RSVP.playing ? rsvpPause() : rsvpPlay(); break;
+        case 'ArrowLeft': e.preventDefault(); rsvpPause(); R.idx = clamp(R.idx - 10, 0, R.tokens.length - 1); rsvpRender(); break;
+        case 'ArrowRight': e.preventDefault(); rsvpPause(); R.idx = clamp(R.idx + 10, 0, R.tokens.length - 1); rsvpRender(); break;
+        case 'ArrowUp': e.preventDefault(); setWpm(settings.wpm + 25); rsvpRender(); break;
+        case 'ArrowDown': e.preventDefault(); setWpm(settings.wpm - 25); rsvpRender(); break;
+      }
+      return;
+    }
     switch (e.key) {
       case ' ': e.preventDefault(); R.playing ? rPause() : rPlay(); break;
       case 'ArrowLeft': e.preventDefault(); rShow(R.idx - 10); break;

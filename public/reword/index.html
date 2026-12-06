@@ -144,6 +144,7 @@
       <div class="row switchrow">
         <a id="rSwitch" class="btn ghost" href="#/type">Zen typing →</a>
         <button id="rModeRead" class="btn ghost" title="Switch to a plain reading view — scroll freely, no buttons">📖 Pure read</button>
+        <button id="rRsvpMode" class="btn ghost" type="button" title="Read the current text one word at a time">⚡ RSVP</button>
         <button id="rFullscreen" class="btn ghost" aria-label="Fill screen" title="Fill screen" hidden>⛶</button>
       </div>
     </div>
@@ -160,6 +161,24 @@
       </label>
       <label class="chk playctl" title="Linger a little at commas, full stops and paragraph ends"><input id="rSmart" type="checkbox"> Natural pauses</label>
     </div>
+    <section id="rsvpPanel" class="rsvp-panel card" hidden aria-label="RSVP speed reading">
+      <div class="rsvp-topline">
+        <span class="muted">RSVP reading</span>
+        <button id="rsvpExit" class="btn ghost" type="button">← Back to text</button>
+      </div>
+      <div id="rsvpStage" class="rsvp-stage" aria-live="off" aria-atomic="true" dir="auto">
+        <span id="rsvpBefore" class="rsvp-side"></span><span id="rsvpFocus" class="rsvp-focus"></span><span id="rsvpAfter" class="rsvp-side"></span>
+      </div>
+      <div class="rsvp-controls">
+        <button id="rsvpBack" class="btn" type="button" title="Back 10 words">⟲ 10</button>
+        <button id="rsvpPlay" class="btn primary" type="button">▶ Start</button>
+        <button id="rsvpForward" class="btn" type="button" title="Forward 10 words">10 ⟳</button>
+        <label class="rsvp-speed">Speed <strong id="rsvpWpmValue">300</strong> WPM
+          <input id="rsvpWpm" type="range" min="50" max="1200" step="10">
+        </label>
+      </div>
+      <p class="muted rsvp-hint">Space: play/pause · ←/→: move 10 words · Adjust speed while reading</p>
+    </section>
     <div id="rText" class="page reading reader-page" tabindex="0"></div>
     <button id="rFullscreenExit" class="btn ghost" aria-label="Exit full screen" title="Exit full screen" hidden>×</button>
     <div class="statusbar"><input id="rPos" type="range" min="0" max="0" value="0" aria-label="Position"><span id="rInfo" class="muted"></span></div>
