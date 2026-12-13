@@ -5,6 +5,9 @@
   "engines": {
     "node": ">=22.23.4"
   },
+  "workspaces": [
+    "apps/voice-assistant"
+  ],
   "scripts": {
     "dev": "npm run build:assistant && astro dev",
     "build": "npm run build:assistant && astro build",

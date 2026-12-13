@@ -47,6 +47,19 @@ The assistant is a separate Vite app served by SpaceyFocus at `/assistant/index.
 Run `npm run dev` from the repository root to build the assistant and open the Astro site.
 For assistant-only development with Vite hot reload, run `npm run dev` from `apps/voice-assistant`.
 
+## Deploy to Cloudflare Pages
+
+Connect the GitHub repository to Cloudflare Pages and use these build settings:
+
+| Setting | Value |
+| :--- | :--- |
+| Root directory | `/` |
+| Build command | `npm run build` |
+| Build output directory | `dist` |
+| Environment variable | `NODE_VERSION=22.23.4` or newer |
+
+Use `npm run build` for deployment, not `npm run dev`; the dev command starts a local server and does not create the deployable site.
+
 ## 👀 Want to learn more?
 
 Feel free to check [our documentation](https://docs.astro.build) or jump into our [Discord server](https://astro.build/chat).
