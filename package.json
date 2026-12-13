@@ -6,8 +6,9 @@
     "node": ">=22.23.4"
   },
   "scripts": {
-    "dev": "astro dev",
-    "build": "astro build",
+    "dev": "npm run build:assistant && astro dev",
+    "build": "npm run build:assistant && astro build",
+    "build:assistant": "npm --prefix apps/voice-assistant run build",
     "preview": "astro preview",
     "astro": "astro"
   },
