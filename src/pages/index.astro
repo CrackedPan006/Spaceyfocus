@@ -90,6 +90,28 @@
         opacity: 0;
       }
 
+      /* Live (animated) backgrounds draw into this layer. It must sit fixed behind
+         everything; without this it is an ordinary block above the timer and
+         pushes the timer out of view. startLive()/stopLive() toggle .on. */
+      #background-live {
+        position: fixed;
+        inset: 0;
+        z-index: -1;
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 1.2s ease-in-out;
+      }
+
+      #background-live.on {
+        opacity: 1;
+      }
+
+      #background-live canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+
       .display {
         color: #f5f3ef;
         font-size: clamp(65px, 15vw, 84px);
@@ -347,6 +369,24 @@
         margin-right: 5px;
         font-size: 16px;
       }
+
+      .background-toggle {
+        display: none;
+        border-color: transparent;
+        border-radius: 0;
+        background: transparent;
+      }
+
+      .background-toggle:hover {
+        border-color: transparent;
+        background: transparent;
+      }
+
+      .background-toggle:focus-visible {
+        outline: 2px solid rgba(255, 255, 255, 0.8);
+        outline-offset: 3px;
+      }
+
       .music-buttons {
         display: flex;
         justify-content: center;
@@ -548,7 +588,21 @@
           z-index: 10;
         }
         .music-buttons {
+          position: relative;
           justify-content: flex-end;
+        }
+
+        .background-toggle {
+          position: absolute;
+          top: 50%;
+          left: calc(100% + 10px);
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          width: 44px;
+          height: 44px;
+          padding: 0;
+          transform: translateY(-50%);
         }
 
         .music-panel {
@@ -1422,12 +1476,134 @@ a {
     width: 34px;
   }
 }
+
+/* ---------- Background picker: horizontal coverflow ---------- */
+.picker-stack {
+  position: fixed;
+  top: 100px;
+  right: clamp(24px, calc((100vw - 1100px) / 2), 150px);
+  z-index: 11;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  max-width: calc(100vw - 24px);
+}
+.bg-picker {
+  top: 100px;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  padding: 14px 12px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 18px;
+  background: rgba(0, 0, 0, 0.76);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  transition: width 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.bg-picker-title {
+  margin: 0 0 8px;
+  text-align: center;
+  color: #f5f3ef;
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.bounce-cards {
+  position: relative;
+  width: 100%;
+  height: 150px;
+  margin-inline: auto;
+  overflow: hidden;
+  touch-action: pan-y;
+  transition: width 0.35s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.bounce-card {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 150px;
+  height: 110px;
+  margin: -55px 0 0 -75px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 10px;
+  background-color: #222;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  box-shadow: 0 5px 18px rgba(0, 0, 0, 0.4);
+  cursor: pointer;
+  /* Real values are set from JS in layoutCards(); this is the collapsed start state */
+  transform: translateX(0) scale(0.5);
+  opacity: 0;
+  filter: blur(3px);
+  transition:
+    transform 0.4s cubic-bezier(0.2, 0.8, 0.2, 1),
+    opacity 0.35s ease,
+    filter 0.35s ease,
+    border-color 0.35s ease,
+    box-shadow 0.35s ease;
+}
+
+/* The global `button:hover` rule uses the `background` shorthand, which resets
+   background-size/position/repeat and wrecks the thumbnail on hover (it beats
+   .bounce-card on specificity). Re-assert the thumbnail settings here. */
+.bounce-card:hover,
+.bounce-card:focus-visible {
+  background-color: #222;
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  border-color: rgba(255, 255, 255, 0.55);
+  outline: 2px solid #ffffff;
+  outline-offset: 3px;
+}
+
+.bounce-card.preview {
+  border-color: rgba(255, 255, 255, 0.85);
+  box-shadow: 0 0 18px rgba(255, 255, 255, 0.2);
+}
+
+.bounce-card.selected {
+  outline: 1px solid rgba(255, 255, 255, 0.9);
+  outline-offset: 3px;
+}
+
+.bounce-card.live {
+  color: #ffffff;
+  font-size: 12px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  text-shadow: 0 1px 6px #000;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bounce-card {
+    transition: none;
+  }
+}
+
+@media (max-width: 899px) {
+  .picker-stack
+
+  .bounce-card {
+    width: 125px;
+    height: 95px;
+    margin: -47.5px 0 0 -62.5px;
+  }
+}
     </style>
   </head>
 
   <body>
     <div id="background-layer"></div>
     <div id="background-next"></div>
+    <div id="background-live"></div>
 
     <main class="timer-app">
       <section class="timer" aria-label="Pomodoro timer">
@@ -1571,6 +1747,23 @@ a {
         >
           <span aria-hidden="true">♫</span> Music
         </button>
+        <button
+          type="button"
+          id="background-toggle"
+          class="music-toggle background-toggle"
+          aria-label="Change background"
+          title="Change background"
+          aria-expanded="false"
+          aria-controls="picker-stack"
+        >
+          <svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true">
+            <path
+              fill="currentColor"
+              fill-rule="evenodd"
+              d="M12 3C7.03 3 3 7.03 3 12s4.03 9 9 9c.83 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.37-.61-.37-.99 0-.83.67-1.5 1.5-1.5H16c2.76 0 5-2.24 5-5s-4.03-8-9-8ZM8 11.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0ZM11 7.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0ZM16 7.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0ZM19 11.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 1 1 3 0Z"
+            />
+          </svg>
+        </button>
       </div>
 
       <div id="music-panel" class="music-panel" hidden>
@@ -1604,6 +1797,17 @@ a {
     </section>
     </main>
 
+    <div id="picker-stack" class="picker-stack" hidden>
+  <div id="bg-picker" class="bg-picker">
+    <p class="bg-picker-title">Background</p>
+    <div id="bounce-cards" class="bounce-cards" role="listbox" aria-label="Backgrounds"></div>
+  </div>
+  <div id="live-picker" class="bg-picker">
+    <p class="bg-picker-title">Live</p>
+    <div id="live-cards" class="bounce-cards" role="listbox" aria-label="Live backgrounds"></div>
+  </div>
+</div>
+
     <img src="/signature.svg" alt="" class="signature" />
     <div class="account" id="account">
     <a href="/calendar">Calendar</a>
@@ -1616,6 +1820,11 @@ a {
     <script>
       import { pushSession, syncLocalHistory, fetchTodaySessions, deleteSession } from "../lib/sessions";
       import { supabase } from "../lib/Supabase";
+      import { createMicroSlats } from "../lib/microSlats.js";
+      import { createGridScan } from "../lib/gridScan.js";
+      import { createParticles } from "../lib/particles.js";
+      import { createHyperspeed } from "../lib/hyperspeed.js";
+      import { createLightning } from "../lib/lightning.js";
       const durationInput =
         document.querySelector<HTMLInputElement>("#duration")!;
 
@@ -3346,39 +3555,143 @@ document.querySelectorAll<HTMLButtonElement>(".controls button").forEach((contro
       const backgroundLayer = document.getElementById("background-layer")!;
       const nextBackground = document.getElementById("background-next")!;
       // Pick a random starting background on every visit
-let currentBackground = Math.floor(Math.random() * backgrounds.length);
+      let currentBackground = Math.floor(Math.random() * backgrounds.length);
 
-backgroundLayer.style.backgroundImage = `
-  linear-gradient(rgba(0, 0, 0, 0.30), rgba(0, 0, 0, 0.30)),
-  url("${backgrounds[currentBackground]}")
-`;
+      backgroundLayer.style.backgroundImage = `
+        linear-gradient(rgba(0, 0, 0, 0.30), rgba(0, 0, 0, 0.30)),
+        url("${backgrounds[currentBackground]}")
+      `;
 
-      // The new image fades in on top of the current one. Once the fade is done,
-      // it is copied to the base layer and the top layer is hidden instantly, so
-      // nothing underneath ever shows through.
-      function changeBackground(): void {
-        const nextIndex = (currentBackground + 1) % backgrounds.length;
+            // The new image fades in on top of the current one. Once the fade is done,
+            // it is copied to the base layer and the top layer is hidden instantly, so
+            // nothing underneath ever shows through.
+      const liveLayer = document.getElementById("background-live")!;
+      const liveBackgrounds = [
+      {
+        name: "Slats",
+        create: createMicroSlats,
+        thumb: "repeating-linear-gradient(90deg, #a855f7 0 6px, #0a0310 6px 9px)"
+      },
+      {
+        name: "Grid",
+        create: createGridScan,
+        thumb:
+          "repeating-linear-gradient(0deg, #4a6a80 0 1px, transparent 1px 14px), " +
+          "repeating-linear-gradient(90deg, #4a6a80 0 1px, transparent 1px 14px), " +
+          "linear-gradient(#05060a, #05060a)"
+      },
+      {
+        name: "Stars",
+        create: createParticles,
+        thumb:
+          "radial-gradient(circle at 20% 25%, #fff 0 1.5px, transparent 2px), " +
+          "radial-gradient(circle at 70% 15%, #fff 0 1px, transparent 1.5px), " +
+          "radial-gradient(circle at 45% 55%, #fff 0 2px, transparent 2.5px), " +
+          "radial-gradient(circle at 80% 70%, #fff 0 1.5px, transparent 2px), " +
+          "radial-gradient(circle at 25% 80%, #fff 0 1px, transparent 1.5px), " +
+          "linear-gradient(#05060a, #05060a)"
+      },
+      {
+        name: "Road",
+        create: createHyperspeed,
+        thumb:
+          "linear-gradient(115deg, transparent 44%, #d856bf 46% 48%, transparent 50%), " +
+          "linear-gradient(65deg, transparent 50%, #03b3c3 52% 54%, transparent 56%), " +
+          "linear-gradient(#05060a, #05060a)"
+      },
+      {
+      name: "Lightning",
+      create: createLightning,
+      thumb:
+        "linear-gradient(100deg, transparent 47%, #8fa4ff 48.5% 51%, transparent 52.5%), " +
+        "radial-gradient(ellipse at 50% 50%, rgba(77, 107, 255, 0.45), transparent 60%), " +
+        "linear-gradient(#05060a, #05060a)"
+    }
+    ];
+
+    let liveDestroy: (() => void) | null = null;
+    let liveOn = false;
+    let liveIndex = -1;
+    let liveStopTimer: ReturnType<typeof setTimeout> | undefined;
+
+    function startLive(index: number): void {
+      if (liveOn && liveIndex === index) return;
+      clearTimeout(liveStopTimer);
+
+      // Switching from one live background to another: swap them straight away
+      if (liveDestroy && liveIndex !== index) {
+        liveDestroy();
+        liveDestroy = null;
+        liveLayer.replaceChildren();
+      }
+
+      liveIndex = index;
+      liveOn = true;
+      if (!liveDestroy) liveDestroy = liveBackgrounds[index].create(liveLayer);
+      liveLayer.classList.add("on");
+      updateSelectedCard();
+    }
+
+    function stopLive(): void {
+      if (!liveOn) return;
+      liveOn = false;
+      liveLayer.classList.remove("on");
+      updateSelectedCard();
+      // Free the WebGL context once the fade-out has finished
+      liveStopTimer = setTimeout(() => {
+        liveDestroy?.();
+        liveDestroy = null;
+        liveIndex = -1;
+      }, 1300);
+    }
+      let fadeTimer: ReturnType<typeof setTimeout> | null = null;
+      let fadeFinish: (() => void) | null = null;
+
+      function bgValue(index: number): string {
+        return `
+          linear-gradient(rgba(0, 0, 0, 0.30), rgba(0, 0, 0, 0.30)),
+          url("${backgrounds[index]}")
+        `;
+      }
+
+      function setBackground(nextIndex: number, fadeMs = BACKGROUND_FADE_MS): void {
+        if (nextIndex === currentBackground && !liveOn) return;
         const preload = new Image();
 
         preload.onload = () => {
+          if (liveOn) {
+          // Leaving the live background: put the image underneath, then fade the live layer out
           currentBackground = nextIndex;
+          backgroundLayer.style.backgroundImage = bgValue(nextIndex);
+          stopLive();
+          return;
+        }
+          // If an earlier fade is still running, finish it first
+          if (fadeTimer !== null) {
+            clearTimeout(fadeTimer);
+            fadeFinish?.();
+          }
 
-          const imageValue = `
-            linear-gradient(rgba(0, 0, 0, 0.30), rgba(0, 0, 0, 0.30)),
-            url("${backgrounds[nextIndex]}")
-          `;
+          currentBackground = nextIndex;
+          const imageValue = bgValue(nextIndex);
 
+          nextBackground.style.transition = `opacity ${fadeMs}ms ease-in-out`;
           nextBackground.style.backgroundImage = imageValue;
           nextBackground.style.opacity = "1";
+          updateSelectedCard();
 
-          setTimeout(() => {
+          fadeFinish = () => {
             backgroundLayer.style.backgroundImage = imageValue;
 
             nextBackground.style.transition = "none";
             nextBackground.style.opacity = "0";
             void nextBackground.offsetHeight; // flush styles before re-enabling the transition
             nextBackground.style.transition = "";
-          }, BACKGROUND_FADE_MS + 100);
+            fadeTimer = null;
+            fadeFinish = null;
+          };
+
+          fadeTimer = setTimeout(fadeFinish, fadeMs + 100);
         };
 
         preload.onerror = () => {
@@ -3388,6 +3701,276 @@ backgroundLayer.style.backgroundImage = `
 
         preload.src = backgrounds[nextIndex];
       }
+
+      function changeBackground(): void {
+        if (liveOn) return;
+        setBackground((currentBackground + 1) % backgrounds.length);
+      }
+
+// ---------- Background pickers: one coverflow strip per kind ----------
+const bgToggle = document.getElementById("background-toggle")!;
+const pickerStack = document.getElementById("picker-stack")!;
+
+const CARD_WIDTH = 130;
+const MAX_VISIBLE_DISTANCE = 2;
+const EDGE_PAD = 10;
+const TIMER_HALF_WIDTH = 200;
+const TIMER_GAP = 16;
+const HOVER_MOVE_THRESHOLD = 4;
+
+let pickerOpen = false;
+
+interface CarouselOptions {
+  picker: HTMLElement;
+  container: HTMLElement;
+  count: number;
+  decorate: (card: HTMLButtonElement, i: number) => void;
+  pick: (i: number) => void;
+  restIndex: () => number; // card to centre when not hovering
+  isSelected: (i: number) => boolean;
+}
+
+function createCarousel(opts: CarouselOptions) {
+  const { picker, container, count } = opts;
+  let cards: HTMLButtonElement[] = [];
+  let preview = 0;
+  let suppressClickUntil = 0;
+  let touchStartX: number | null = null;
+  let hoverAnchorX = Number.NaN;
+  let hoverAnchorY = Number.NaN;
+
+  function visibleDistance(cardWidth: number, cardStep: number): number {
+    const right = parseFloat(getComputedStyle(pickerStack).right) || 0;
+    const room = window.innerWidth / 2 - TIMER_HALF_WIDTH - TIMER_GAP - right;
+    for (let n = MAX_VISIBLE_DISTANCE; n > 1; n--) {
+      if (cardWidth + 2 * n * cardStep + EDGE_PAD * 2 + 26 <= room) return n;
+    }
+    return 1;
+  }
+
+  function layout(centerIndex: number): void {
+    const maxIndex = cards.length - 1;
+    centerIndex = Math.max(0, Math.min(centerIndex, maxIndex));
+
+    const cardWidth = cards[0]?.offsetWidth ?? 150;
+    const cardStep = Math.min(80, cardWidth * (window.innerWidth <= 899 ? 0.46 : 0.53));
+
+    const maxDistance = visibleDistance(cardWidth, cardStep);
+    const leftVisible = Math.min(maxDistance, centerIndex);
+    const rightVisible = Math.min(maxDistance, maxIndex - centerIndex);
+
+    const contentWidth = cardWidth + (leftVisible + rightVisible) * cardStep + EDGE_PAD * 2;
+    const centerOffset = ((leftVisible - rightVisible) * cardStep) / 2;
+
+    container.style.width = `${contentWidth}px`;
+    picker.style.width = `${contentWidth + 26}px`;
+
+    cards.forEach((card, i) => {
+      const distance = i - centerIndex;
+      const absDistance = Math.abs(distance);
+      const visible = absDistance <= maxDistance;
+
+      const scale = Math.max(0.62, 1 - absDistance * 0.14);
+      const opacity = visible ? 1 - absDistance * 0.28 : 0;
+      const blur = absDistance === 0 ? 0 : absDistance * 1.2;
+
+      card.style.zIndex = String(100 - absDistance);
+      card.style.transform = `translateX(${distance * cardStep + centerOffset}px) scale(${scale})`;
+      card.style.opacity = String(opacity);
+      card.style.filter = `blur(${blur}px)`;
+      card.style.pointerEvents = visible ? "auto" : "none";
+
+      card.classList.toggle("preview", i === centerIndex);
+      card.setAttribute("aria-hidden", String(!visible));
+      card.tabIndex = visible ? 0 : -1;
+    });
+  }
+
+  function updateSelected(): void {
+    cards.forEach((card, i) => {
+      const selected = opts.isSelected(i);
+      card.classList.toggle("selected", selected);
+      card.setAttribute("aria-selected", String(selected));
+    });
+  }
+
+  function resetHoverAnchor(): void {
+    hoverAnchorX = Number.NaN;
+    hoverAnchorY = Number.NaN;
+  }
+
+  function hover(i: number, event: PointerEvent): void {
+    const moved =
+      !Number.isFinite(hoverAnchorX) ||
+      Math.hypot(event.clientX - hoverAnchorX, event.clientY - hoverAnchorY) >= HOVER_MOVE_THRESHOLD;
+    if (!moved) return;
+
+    hoverAnchorX = event.clientX;
+    hoverAnchorY = event.clientY;
+
+    if (preview === i) return;
+    preview = i;
+    layout(preview);
+  }
+
+  function build(): void {
+    if (cards.length) return;
+
+    for (let i = 0; i < count; i++) {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "bounce-card";
+      card.setAttribute("role", "option");
+      opts.decorate(card, i);
+
+      card.addEventListener("pointermove", (event) => {
+        if (event.pointerType !== "touch") hover(i, event);
+      });
+
+      card.addEventListener("focus", () => {
+        if (preview !== i) {
+          preview = i;
+          layout(preview);
+        }
+      });
+
+      card.addEventListener("click", () => {
+        if (performance.now() < suppressClickUntil) return;
+        opts.pick(i);
+        closePicker();
+      });
+
+      container.appendChild(card);
+      cards.push(card);
+    }
+
+    container.addEventListener("pointerleave", () => {
+      resetHoverAnchor();
+      preview = opts.restIndex();
+      layout(preview);
+    });
+
+    container.addEventListener("focusout", (event) => {
+      const next = event.relatedTarget as Node | null;
+      if (!next || !container.contains(next)) {
+        preview = opts.restIndex();
+        layout(preview);
+      }
+    });
+
+    container.addEventListener("pointerdown", (event) => {
+      if (event.pointerType === "touch") touchStartX = event.clientX;
+    });
+
+    container.addEventListener("pointerup", (event) => {
+      if (touchStartX === null) return;
+      const distance = event.clientX - touchStartX;
+      touchStartX = null;
+      if (Math.abs(distance) < 35) return;
+
+      const steps = Math.max(1, Math.round(Math.abs(distance) / CARD_WIDTH));
+      const direction = distance < 0 ? 1 : -1;
+      preview = Math.max(0, Math.min(cards.length - 1, preview + direction * steps));
+
+      suppressClickUntil = performance.now() + 500;
+      layout(preview);
+    });
+
+    container.addEventListener("pointercancel", () => {
+      touchStartX = null;
+    });
+  }
+
+  return {
+    build,
+    updateSelected,
+    open(): void {
+      preview = opts.restIndex();
+      updateSelected();
+      requestAnimationFrame(() => layout(preview));
+    },
+    close: resetHoverAnchor,
+    relayout(): void {
+      layout(preview);
+    },
+  };
+}
+
+const normalCarousel = createCarousel({
+  picker: document.getElementById("bg-picker")!,
+  container: document.getElementById("bounce-cards")!,
+  count: backgrounds.length,
+  decorate: (card, i) => {
+    card.setAttribute("aria-label", `Background ${i + 1}`);
+    card.style.backgroundImage = `url("/backgrounds/thumbs/${backgrounds[i].split("/").pop()}")`;
+  },
+  pick: (i) => setBackground(i, 1500),
+  restIndex: () => currentBackground,
+  isSelected: (i) => !liveOn && i === currentBackground,
+});
+
+const liveCarousel = createCarousel({
+  picker: document.getElementById("live-picker")!,
+  container: document.getElementById("live-cards")!,
+  count: liveBackgrounds.length,
+  decorate: (card, i) => {
+    const live = liveBackgrounds[i];
+    card.classList.add("live");
+    card.textContent = live.name;
+    card.setAttribute("aria-label", `Live background: ${live.name}`);
+    card.style.backgroundImage = live.thumb;
+  },
+  pick: (i) => startLive(i),
+  restIndex: () => (liveOn ? liveIndex : 0),
+  isSelected: (i) => liveOn && i === liveIndex,
+});
+
+const carousels = [normalCarousel, liveCarousel];
+
+// startLive(), stopLive() and setBackground() call this
+function updateSelectedCard(): void {
+  carousels.forEach((c) => c.updateSelected());
+}
+
+function openPicker(): void {
+  // Only one side panel at a time
+  if (!musicPanel.hidden) musicToggle.click();
+
+  carousels.forEach((c) => c.build());
+  pickerOpen = true;
+  pickerStack.hidden = false;
+  bgToggle.setAttribute("aria-expanded", "true");
+  carousels.forEach((c) => c.open());
+}
+
+function closePicker(): void {
+  pickerOpen = false;
+  carousels.forEach((c) => c.close());
+  pickerStack.hidden = true;
+  bgToggle.setAttribute("aria-expanded", "false");
+}
+
+bgToggle.addEventListener("click", (event) => {
+  event.stopPropagation();
+  pickerOpen ? closePicker() : openPicker();
+});
+
+// Opening the music panel closes the pickers
+musicToggle.addEventListener("click", () => {
+  if (pickerOpen) closePicker();
+});
+
+document.addEventListener("click", (event) => {
+  if (pickerOpen && !pickerStack.contains(event.target as Node)) closePicker();
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && pickerOpen) closePicker();
+});
+
+window.addEventListener("resize", () => {
+  if (pickerOpen) carousels.forEach((c) => c.relayout());
+});
 
       // Change background every 10 minutes
       setInterval(changeBackground, 10 * 60 * 1000);
