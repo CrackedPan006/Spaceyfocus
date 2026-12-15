@@ -1,7 +1,9 @@
 import { pipeline, AutoModel, Tensor, env } from '@huggingface/transformers'
 
 env.allowLocalModels = false
-
+env.backends.onnx.wasm.wasmPaths =
+  'https://unpkg.com/onnxruntime-web@1.31.0-dev.20260914-8d85527a0/dist/'
+  
 const WHISPER_MODEL = 'onnx-community/whisper-tiny.en'
 const SR = 16000
 const FRAME = 512 // the voice detector expects 512 samples per step at 16 kHz

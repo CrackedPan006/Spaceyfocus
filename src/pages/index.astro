@@ -11,8 +11,7 @@
     <link rel="icon" href="/fav2.ico" />
     <title>Spacey Focus — Pomodoro Timer</title>
 
-    <!-- is:global because some elements (history items, YouTube player frame)
-         are created from JS and would not receive Astro's scoping attribute -->
+    <!-- is:global because some elements are created from JS and would not receive Astro's scoping attribute -->
     <style is:global>
       * {
         box-sizing: border-box;
@@ -354,48 +353,154 @@
         font-size: 13px;
       }
 
-      /* Music */
-      .music-section {
+      .utility-section {
         margin-top: 30px;
       }
 
-      .music-controls {
+      .utility-controls {
         display: flex;
         flex-direction: column;
         align-items: center;
         gap: 10px;
       }
 
-      .music-toggle {
+      #minimal-view-toggle {
+        display: grid;
+        place-items: center;
+        position: fixed;
+        top: calc(8px + env(safe-area-inset-top, 0px));
+        left: 50%;
+        z-index: 20;
+        width: 56px;
+        height: 56px;
+        padding: 0;
+        border: 0;
+        border-radius: 50%;
+        background: transparent;
+        color: #ffffff;
+        font-size: 32px;
+        font-weight: 600;
+        line-height: 1;
+        -webkit-text-stroke: 0.5px currentColor;
+        text-shadow: 0 0 8px rgba(255, 255, 255, 0.55);
+        opacity: 0.75;
+        transform: translateX(-50%);
+        transition:
+          opacity 0.7s ease,
+          filter 0.7s ease,
+          text-shadow 0.7s ease;
+      }
+
+      .minimal-view-mark {
+        display: block;
+        grid-area: 1 / 1;
+        transition:
+          opacity 0.3s ease,
+          filter 0.3s ease,
+          transform 0.3s ease;
+      }
+
+      .minimal-view-cross {
+        opacity: 0;
+        filter: blur(3px);
+        transform: rotate(-90deg) scale(0.65);
+      }
+
+      #minimal-view-toggle:hover {
+        background: transparent;
+        text-shadow: 0 0 12px rgba(255, 255, 255, 0.9);
+        opacity: 1;
+      }
+
+      body.minimal-view #minimal-view-plus {
+        opacity: 0;
+        filter: blur(3px);
+        transform: rotate(90deg) scale(0.65);
+      }
+
+      body.minimal-view #minimal-view-cross {
+        opacity: 1;
+        filter: blur(0);
+        transform: rotate(0) scale(1);
+      }
+
+      body.minimal-view:not(.minimal-toggle-visible) #minimal-view-toggle:not(:focus-visible) {
+        opacity: 0;
+        filter: blur(10px);
+        text-shadow: 0 0 24px rgba(255, 255, 255, 0.7);
+      }
+
+      body.minimal-view.minimal-toggle-visible #minimal-view-toggle,
+      body.minimal-view #minimal-view-toggle:focus-visible {
+        opacity: 0.75;
+        filter: blur(0);
+      }
+
+      #minimal-view-toggle:focus-visible {
+        outline: 2px solid #ffffff;
+        outline-offset: 3px;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        #minimal-view-toggle,
+        .minimal-view-mark {
+          transition: none;
+        }
+      }
+
+      body.minimal-view .statistics,
+      body.minimal-view #history-panel,
+      body.minimal-view .utility-buttons,
+      body.minimal-view .account,
+      body.minimal-view .signature,
+      body.minimal-view #picker-stack {
+        display: none !important;
+      }
+
+      .utility-toggle {
         padding: 9px 18px;
         color: #ffffff;
         font-size: 13px;
       }
 
-      .voice-assistant-toggle {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        border: 1px solid rgba(210, 205, 195, 0.4);
-        border-radius: 24px;
-        background: rgba(255, 255, 255, 0.045);
-        text-decoration: none;
-        transition: background 0.2s, border-color 0.2s;
+      #assistant-button {
+        display: grid;
+        place-items: center;
+        width: 44px;
+        height: 44px;
+        padding: 0;
+        border: 1px solid rgba(255, 255, 255, 0.75);
+        border-radius: 50%;
+        background: radial-gradient(
+          circle,
+          rgba(255, 255, 255, 0.22) 0%,
+          rgba(255, 255, 255, 0.08) 42%,
+          transparent 72%
+        );
+        box-shadow:
+          inset 0 0 12px rgba(255, 255, 255, 0.55),
+          0 0 12px rgba(255, 255, 255, 0.22);
+        color: transparent;
+        font-size: 0;
+        transition: border-color 0.25s ease, box-shadow 0.25s ease;
       }
 
-      .voice-assistant-toggle:hover {
-        border-color: rgba(99, 99, 94, 0.3);
-        background: rgba(169, 174, 184, 0.23);
+      #assistant-button:hover {
+        border-color: #ffffff;
+        background: radial-gradient(
+          circle,
+          rgba(255, 255, 255, 0.34) 0%,
+          rgba(255, 255, 255, 0.12) 42%,
+          transparent 72%
+        );
+        box-shadow:
+          inset 0 0 16px rgba(255, 255, 255, 0.75),
+          0 0 18px rgba(255, 255, 255, 0.38);
       }
 
-      .voice-assistant-toggle:focus-visible {
-        outline: 2px solid rgba(255, 255, 255, 0.8);
-        outline-offset: 3px;
-      }
-
-      .music-toggle span {
-        margin-right: 5px;
-        font-size: 16px;
+      #assistant-button:focus-visible {
+        outline: 2px solid #ffffff;
+        outline-offset: 4px;
       }
 
       .background-toggle {
@@ -415,7 +520,7 @@
         outline-offset: 3px;
       }
 
-      .music-buttons {
+      .utility-buttons {
         display: flex;
         justify-content: center;
         gap: 10px;
@@ -425,16 +530,11 @@
   position: relative;
 }
 
-/* The Music button styles every span inside it; undo that here */
-.music-toggle.reword-hint span {
-  margin-right: 0;
-  font-size: inherit;
-}
 .reword-zone {
   display: inline-flex;
 }
 
-/* Phones, tablets, and anything without hover: a plain "Reword" button like Music */
+/* Phones, tablets, and anything without hover: show a plain "Reword" button */
 .reword-label-long,
 .reword-arrow {
   display: none;
@@ -522,6 +622,16 @@
         }
       }
 
+      @media (min-width: 900px) and (max-width: 1119px) and (hover: hover) {
+        .reword-label-long {
+          display: none;
+        }
+
+        .reword-label-short {
+          display: inline;
+        }
+      }
+
       @media (prefers-reduced-motion: reduce) {
         .reword-hint,
         .reword-arrow {
@@ -529,98 +639,46 @@
         }
       }
 
-      /* Music glass panel */
-      .music-panel {
-        color: #f5f3ef;
-        margin-top: 17px;
-        padding: 22px;
-        border: 1px solid rgba(255, 255, 255, 0.16);
-        border-radius: 18px;
-        text-align: left;
-        box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15);
-        background: rgba(20, 25, 35, 0);
-        backdrop-filter: blur(5px);
-        -webkit-backdrop-filter: blur(5px);
-      }
-
-      .music-panel h2 {
-        color: #f5f3ef;
-        margin: 0;
-        font-size: 17px;
-        font-weight: 500;
-      }
-
-      .music-panel > p {
-        color: #9baac0;
-        font-size: 12px;
-        line-height: 1.5;
-      }
-
-      .music-input-row {
-        display: flex;
-        gap: 8px;
-        margin-top: 14px;
-      }
-
-      .music-input-row input {
-        width: 100%;
-        min-width: 0;
-        border-radius: 8px;
-        text-align: left;
-        padding: 10px;
-      }
-
-      .music-input-row button {
-        padding: 9px 16px;
-        border-radius: 8px;
-      }
-
-      #music-status {
-        min-height: 16px;
-      }
-
-      #music-player-container {
-        margin-top: 15px;
-      }
-
-      .music-note {
-        margin-bottom: 0;
-      }
-
-      /* YouTube player */
-      .youtube-player-frame {
-        position: relative;
-        width: 250px;
-        height: 250px;
-        max-width: 100%;
-        margin: 12px auto 0;
-        overflow: hidden;
-        border-radius: 10px;
-        background: #000;
-      }
-
-      .youtube-player-frame iframe {
-        display: block;
-        width: 100%;
-        height: 100%;
-        border: 0;
-      }
-
-      /* Desktop music positioning */
+      /* Desktop utility positioning */
       @media (min-width: 900px) {
-        .music-section {
+        .utility-section {
           position: fixed;
           top: 35px;
           right: clamp(32px, calc((100vw - 1100px) / 2), 150px);
           margin-top: 0;
           z-index: 10;
         }
-        .music-buttons {
+        .utility-buttons {
+          display: grid;
+          grid-template-columns: max-content max-content;
+          grid-template-rows: auto;
           position: relative;
-          justify-content: flex-end;
+          justify-content: end;
+          align-items: center;
+          column-gap: 10px;
         }
-        .music-controls {
+        .utility-controls {
           align-items: flex-end;
+        }
+        .reword-zone {
+          grid-column: 1;
+          grid-row: 1;
+        }
+        #assistant-button {
+          grid-column: 2;
+          grid-row: 1;
+          width: 82.5px;
+          height: 82.5px;
+          justify-self: center;
+          transform: none;
+          box-shadow:
+            inset 0 0 18px rgba(255, 255, 255, 0.55),
+            0 0 18px rgba(255, 255, 255, 0.22);
+        }
+        #assistant-button:hover {
+          box-shadow:
+            inset 0 0 24px rgba(255, 255, 255, 0.75),
+            0 0 27px rgba(255, 255, 255, 0.38);
         }
 
         .background-toggle {
@@ -635,10 +693,18 @@
           padding: 0;
           transform: translateY(-50%);
         }
+      }
 
-        .music-panel {
-          width: 300px;
-          margin-left: auto;
+      @media (max-width: 899px) {
+        .utility-buttons {
+          flex-direction: column;
+          align-items: center;
+        }
+        #assistant-button {
+          order: 0;
+        }
+        .reword-zone {
+          order: 1;
         }
       }
 
@@ -1365,10 +1431,23 @@ a {
   .timer-app {
   display: flex;
   flex-direction: column;
-  margin: calc(20px + env(safe-area-inset-top, 0px)) auto 0;
-  min-height: min(calc(100vh - 20px), 620px);
-  min-height: min(calc(100dvh - 20px - env(safe-area-inset-top, 0px)), 620px);
+  margin: calc(70px + env(safe-area-inset-top, 0px)) auto 0;
+  min-height: min(calc(100vh - 70px), 620px);
+  min-height: min(calc(100dvh - 70px - env(safe-area-inset-top, 0px)), 620px);
 }
+
+  .utility-section {
+    order: 1;
+  }
+
+  .statistics {
+    order: 2;
+  }
+
+  .history-panel {
+    order: 3;
+  }
+
 .scroll-hint {
   display: flex;
   flex-direction: column;
@@ -1449,21 +1528,12 @@ a {
     font-size: 20px;
   }
 
-  .music-section {
+  .utility-section {
     margin-top: 14px;
   }
 
-  .music-toggle {
+  .utility-toggle {
     padding: 12px 20px;
-  }
-
-  .music-panel {
-    padding: 16px;
-  }
-
-  /* 16px stops iPhones from zooming in when you tap the field */
-  .music-input-row input {
-    font-size: 16px;
   }
 
 .account {
@@ -1761,28 +1831,36 @@ a {
 </form>
       </section>
 
-      <section class="music-section">
-      <div class="music-controls">
-      <div class="music-buttons">
+      <section class="utility-section">
+      <div class="utility-controls">
+      <button
+        type="button"
+        id="minimal-view-toggle"
+        aria-label="Hide other buttons"
+        aria-pressed="false"
+        title="Hide other buttons"
+      >
+        <span id="minimal-view-plus" class="minimal-view-mark" aria-hidden="true">+</span>
+        <span id="minimal-view-cross" class="minimal-view-mark minimal-view-cross" aria-hidden="true">×</span>
+      </button>
+      <div class="utility-buttons">
         <span class="reword-zone">
-        <button type="button" id="reword-button" class="music-toggle reword-hint">
+        <button type="button" id="reword-button" class="utility-toggle reword-hint">
           <span class="reword-label-long">Want to read and type faster?</span>
           <span class="reword-label-short">Reword</span>
           <span class="reword-arrow" aria-hidden="true"></span>
         </button>
       </span>
         <button
-          id="music-toggle"
-          class="music-toggle"
-          aria-expanded="false"
-          aria-controls="music-panel"
-        >
-          <span aria-hidden="true">♫</span> Music
-        </button>
+          type="button"
+          id="assistant-button"
+          class="utility-toggle"
+          aria-label="Open assistant"
+        ></button>
         <button
           type="button"
           id="background-toggle"
-          class="music-toggle background-toggle"
+          class="utility-toggle background-toggle"
           aria-label="Change background"
           title="Change background"
           aria-expanded="false"
@@ -1797,42 +1875,8 @@ a {
           </svg>
         </button>
       </div>
-      <a
-        class="music-toggle voice-assistant-toggle"
-        href="/assistant/index.html"
-      >
-        Voice Assistant
-      </a>
       </div>
 
-      <div id="music-panel" class="music-panel" hidden>
-        <h2>Focus soundtrack</h2>
-        <p>Paste a YouTube video or playlist link.</p>
-
-        <div class="music-input-row">
-          <input
-            id="music-url"
-            type="url"
-            placeholder="https://www.youtube.com/..."
-            aria-label="YouTube video or playlist URL"
-          />
-          <button id="load-music">Load</button>
-        </div>
-
-        <p id="music-status" role="status">
-          No music loaded.
-        </p>
-
-        <div id="music-player-container" hidden>
-          <div class="youtube-player-frame">
-            <div id="youtube-player"></div>
-          </div>
-        </div>
-
-        <p class="music-note">
-          Music plays during focus sessions and pauses during breaks.
-        </p>
-      </div>
     </section>
     </main>
 
@@ -1909,27 +1953,6 @@ a {
       const resetButton =
         document.querySelector<HTMLButtonElement>("#reset")!;
 
-      const musicToggle =
-        document.querySelector<HTMLButtonElement>("#music-toggle")!;
-
-      const musicPanel =
-        document.querySelector<HTMLDivElement>("#music-panel")!;
-
-      const musicInput =
-        document.querySelector<HTMLInputElement>("#music-url")!;
-
-      const loadMusicButton =
-        document.querySelector<HTMLButtonElement>("#load-music")!;
-
-      const musicStatus =
-        document.querySelector<HTMLParagraphElement>("#music-status")!;
-
-      const musicPlayerContainer =
-        document.querySelector<HTMLDivElement>("#music-player-container")!;
-
-      // Loose typing for the YouTube IFrame API globals
-      const w = window as any;
-
       // Notification sounds
       const focusCompleteSound = new Audio("/sounds/END.mp3");
       const breakCompleteSound = new Audio("/sounds/START.mp3");
@@ -1967,10 +1990,7 @@ a {
       let interval: ReturnType<typeof setInterval> | null = null;
       let isPaused = false;
 
-      // The music panel closes itself 5 minutes into a focus session (music keeps playing)
-      const MUSIC_PANEL_AUTO_CLOSE_MS = 5 * 60 * 1000;
       let focusSessionTotalMs = 0;
-      let musicPanelAutoClosed = false;
 
       // The ticker runs in a Web Worker so it is not throttled in background tabs
       const tickerWorker: Worker | null = createTickerWorker();
@@ -2284,165 +2304,6 @@ a {
         }
       }
 
-      // ---------------------------------------------------------------
-      // YouTube music controls
-      // The actual YouTube player remains visible inside the Music panel.
-      // ---------------------------------------------------------------
-
-      type MusicLink = { videoId: string | null; playlistId: string | null };
-
-      let ytPlayer: any = null;
-      let musicLink: MusicLink | null = null;
-      let musicReady = false;
-      let shouldPlayMusic = false;
-      let apiReady = false;
-
-      // Extracts the video and/or playlist ID. A watch?v=X&list=Y link keeps both,
-      // so the video plays inside its playlist.
-      function parseYouTubeLink(input: string): MusicLink | null {
-        try {
-          const url = new URL(input.trim());
-          const host = url.hostname.replace(/^www\./, "").toLowerCase();
-          const playlistId = url.searchParams.get("list");
-          let videoId: string | null = null;
-
-          if (host === "youtu.be") {
-            videoId = url.pathname.split("/").filter(Boolean)[0] ?? null;
-          } else if (
-            host === "youtube.com" ||
-            host === "m.youtube.com" ||
-            host === "music.youtube.com"
-          ) {
-            const parts = url.pathname.split("/").filter(Boolean);
-
-            if (parts[0] === "shorts" || parts[0] === "embed") {
-              videoId = parts[1] ?? null;
-            } else {
-              videoId = url.searchParams.get("v");
-            }
-          } else {
-            return null;
-          }
-
-          if (videoId === "videoseries") videoId = null;
-          if (!videoId && !playlistId) return null;
-
-          return { videoId, playlistId };
-        } catch {
-          return null;
-        }
-      }
-
-      function createYouTubePlayer(): void {
-        if (!apiReady || !musicLink) return;
-
-        const { videoId, playlistId } = musicLink;
-
-        // Recreate the target element after destroying a previously loaded player.
-        musicPlayerContainer.innerHTML = `
-          <div class="youtube-player-frame">
-            <div id="youtube-player"></div>
-          </div>
-        `;
-
-        ytPlayer = new w.YT.Player("youtube-player", {
-          // YouTube's minimum supported embedded-player viewport is 200 × 200.
-          height: "250",
-          width: "250",
-          ...(videoId ? { videoId } : {}),
-          playerVars: {
-            autoplay: 0,
-            controls: 1,
-            playsinline: 1,
-            ...(playlistId ? { listType: "playlist", list: playlistId } : {})
-          },
-          events: {
-            onReady: () => {
-              musicReady = true;
-              musicStatus.textContent = "Music loaded. Use the YouTube controls to start playback.";
-
-              if (shouldPlayMusic && isFocusRunning()) {
-                playMusic();
-              }
-            },
-            onStateChange: (event: any) => {
-              const playing = event.data === w.YT.PlayerState.PLAYING;
-              musicStatus.textContent = playing ? "Music is playing." : "Music paused.";
-            },
-            onError: () => {
-              musicStatus.textContent = "This video or playlist cannot be embedded. Try another YouTube link.";
-            }
-          }
-        });
-      }
-
-      function loadYouTubeAPI(): void {
-        if (w.YT && w.YT.Player) {
-          apiReady = true;
-          createYouTubePlayer();
-          return;
-        }
-
-        w.onYouTubeIframeAPIReady = () => {
-          apiReady = true;
-          createYouTubePlayer();
-        };
-
-        if (!document.querySelector('script[src="https://www.youtube.com/iframe_api"]')) {
-          const script = document.createElement("script");
-          script.src = "https://www.youtube.com/iframe_api";
-          document.head.appendChild(script);
-        }
-      }
-
-      function playMusic(): void {
-        shouldPlayMusic = true;
-        if (musicReady && ytPlayer && isFocusRunning()) {
-          ytPlayer.playVideo();
-        }
-      }
-
-      function pauseMusic(): void {
-        shouldPlayMusic = false;
-        if (musicReady && ytPlayer) ytPlayer.pauseVideo();
-      }
-
-      function loadMusic(): void {
-        const link = parseYouTubeLink(musicInput.value);
-
-        if (!link) {
-          musicStatus.textContent = "Please enter a valid YouTube video or playlist link.";
-          return;
-        }
-
-        // Stop whatever is playing now, but remember whether the new music
-        // should start by itself (only if a focus session is running).
-        if (musicReady && ytPlayer) ytPlayer.pauseVideo();
-        shouldPlayMusic = isFocusRunning();
-
-        musicLink = link;
-        musicReady = false;
-        musicPlayerContainer.hidden = false;
-        musicStatus.textContent = "Loading your music...";
-
-        if (ytPlayer && typeof ytPlayer.destroy === "function") {
-          ytPlayer.destroy();
-          ytPlayer = null;
-        }
-
-        loadYouTubeAPI();
-      }
-
-      function setMusicPanelOpen(open: boolean): void {
-        musicPanel.hidden = !open;
-        musicToggle.setAttribute("aria-expanded", String(open));
-      }
-
-
-      musicToggle.addEventListener("click", () => {
-        setMusicPanelOpen(Boolean(musicPanel.hidden));
-      });
-      
     // session is running. Hovering its spot always reveals it.
     const rewordHint = document.querySelector<HTMLButtonElement>("#reword-button")!;
     const rewordDesktop = window.matchMedia("(min-width: 900px) and (hover: hover)");
@@ -2498,6 +2359,11 @@ a {
       applyRewordMode();
     }, 1000);
 
+  document.querySelector<HTMLButtonElement>("#assistant-button")!
+    .addEventListener("click", () => {
+    window.open("/assistant/index.html", "_blank", "noopener");
+  });
+
     rewordHint.addEventListener("click", () => {
       window.open("/reword/index.html", "_blank", "noopener");
       rewordHint.blur(); // so the hint isn't stuck "focused" when you come back to this tab
@@ -2505,9 +2371,6 @@ a {
 
     rewordDesktop.addEventListener("change", applyRewordMode);
     applyRewordMode();
-
-      loadMusicButton.addEventListener("click", loadMusic);
-
 
 let historyCloseTimer: number | undefined;
 
@@ -2531,10 +2394,6 @@ function setHistoryOpen(open: boolean): void {
 historyToggle.addEventListener("click", () => {
   setHistoryOpen(!historyPanel.classList.contains("open"));
 });
-
-      musicInput.addEventListener("keydown", (event) => {
-        if (event.key === "Enter") loadMusic();
-      });
 
       // ---------------------------------------------------------------
       // Phase transitions
@@ -2562,9 +2421,6 @@ historyToggle.addEventListener("click", () => {
         playNotification(focusCompleteSound);
           notifyUser("Focus complete!", "Time for a break.");
         }
-
-        // Music stops as soon as the focus session ends
-        pauseMusic();
 
         stopInterval();
         deadline = null;
@@ -2597,7 +2453,6 @@ historyToggle.addEventListener("click", () => {
           setStatus("Break finished. Ready to focus?");
         }
 
-        // Music stays paused until the user starts focusing again
         render();
       }
 
@@ -2608,15 +2463,6 @@ historyToggle.addEventListener("click", () => {
         checkDayChange();
 
         remainingMs = Math.max(0, deadline - Date.now());
-
-        if (
-          phase === "focus" &&
-          !musicPanelAutoClosed &&
-          focusSessionTotalMs - remainingMs >= MUSIC_PANEL_AUTO_CLOSE_MS
-        ) {
-          musicPanelAutoClosed = true;
-          setMusicPanelOpen(false);
-        }
 
         if (remainingMs === 0) {
           if (phase === "focus") {
@@ -2646,7 +2492,6 @@ historyToggle.addEventListener("click", () => {
         if (remainingMs <= 0 && !loadPhaseDuration()) return;
 
         focusSessionTotalMs = remainingMs;
-        musicPanelAutoClosed = false;
 
         deadline = Date.now() + remainingMs;
         isPaused = false;
@@ -2658,12 +2503,6 @@ historyToggle.addEventListener("click", () => {
         );
 
         setButtons("running");
-
-        if (phase === "focus") {
-          playMusic();
-        } else {
-          pauseMusic();
-        }
 
         startInterval();
         updateTimer();
@@ -2692,8 +2531,6 @@ historyToggle.addEventListener("click", () => {
           deadline = null;
           isPaused = true;
 
-          pauseMusic();
-
           setStatus(phase === "focus" ? "Focus session paused" : "Break paused");
           setButtons("paused");
 
@@ -2714,10 +2551,6 @@ historyToggle.addEventListener("click", () => {
 
           setButtons("running");
 
-          if (phase === "focus") {
-            playMusic();
-          }
-
           startInterval();
           updateTimer();
         }
@@ -2728,8 +2561,6 @@ historyToggle.addEventListener("click", () => {
         stopInterval();
         deadline = null;
         isPaused = false;
-
-        pauseMusic();
 
         phase = phase === "focus" ? "break" : "focus";
         setButtons("idle");
@@ -2753,8 +2584,6 @@ historyToggle.addEventListener("click", () => {
         stopInterval();
         deadline = null;
         isPaused = false;
-
-        pauseMusic();
 
         // Buttons are reset first so they stay consistent even if the input is invalid
         setButtons("idle");
@@ -3187,7 +3016,7 @@ const timerCard = document.querySelector<HTMLElement>(".timer")!;
 const modeTimerButton = document.querySelector<HTMLButtonElement>("#mode-timer")!;
 const modeStopwatchButton = document.querySelector<HTMLButtonElement>("#mode-stopwatch")!;
 
-// True while study time is being counted (decides whether the music plays)
+// True while study time is being counted.
 function isFocusRunning(): boolean {
   return appMode === "stopwatch" ? swRunning : deadline !== null && phase === "focus";
 }
@@ -3248,7 +3077,6 @@ function startStopwatch(): void {
 
   setStatus("Studying");
   setStopwatchButtons("running");
-  playMusic();
   startStopwatchTick();
   renderStopwatch();
   saveTimerState();
@@ -3261,7 +3089,6 @@ function toggleStopwatchPause(): void {
     swStartedAt = null;
 
     stopStopwatchTick();
-    pauseMusic();
     setStatus("Paused");
     setStopwatchButtons("paused");
   } else if (swElapsedBefore > 0) {
@@ -3270,7 +3097,6 @@ function toggleStopwatchPause(): void {
 
     setStatus("Studying");
     setStopwatchButtons("running");
-    playMusic();
     startStopwatchTick();
   } else {
     return;
@@ -3284,7 +3110,6 @@ function toggleStopwatchPause(): void {
 function finishStopwatch(): void {
   const minutes = Math.round(getStopwatchElapsed() / 60000);
 
-  pauseMusic();
   clearStopwatch();
 
   if (minutes < 1) {
@@ -3319,7 +3144,6 @@ function resetStopwatch(): void {
     return;
   }
 
-  pauseMusic();
   clearStopwatch();
   setStatus("Ready to study");
   saveTimerState();
@@ -3749,6 +3573,7 @@ document.querySelectorAll<HTMLButtonElement>(".controls button").forEach((contro
 // ---------- Background pickers: one coverflow strip per kind ----------
 const bgToggle = document.getElementById("background-toggle")!;
 const pickerStack = document.getElementById("picker-stack")!;
+const minimalViewToggle = document.getElementById("minimal-view-toggle")!;
 
 const CARD_WIDTH = 130;
 const MAX_VISIBLE_DISTANCE = 2;
@@ -3972,9 +3797,6 @@ function updateSelectedCard(): void {
 }
 
 function openPicker(): void {
-  // Only one side panel at a time
-  if (!musicPanel.hidden) musicToggle.click();
-
   carousels.forEach((c) => c.build());
   pickerOpen = true;
   pickerStack.hidden = false;
@@ -3989,14 +3811,110 @@ function closePicker(): void {
   bgToggle.setAttribute("aria-expanded", "false");
 }
 
+let minimalToggleFadeTimer: number | undefined;
+let minimalToggleHideTimer: number | undefined;
+let minimalTogglePinned = false;
+let pointerInTimerUpperArea = false;
+let pointerOnMinimalToggle = false;
+
+function isTimerUpperArea(event: PointerEvent): boolean {
+  const bounds = timerCard.getBoundingClientRect();
+  const upperAreaBottom = bounds.top + Math.min(bounds.height, 150);
+
+  return (
+    event.clientX >= bounds.left &&
+    event.clientX <= bounds.right &&
+    event.clientY >= bounds.top &&
+    event.clientY <= upperAreaBottom
+  );
+}
+
+function revealMinimalToggle(): void {
+  window.clearTimeout(minimalToggleHideTimer);
+  document.body.classList.add("minimal-toggle-visible");
+}
+
+function scheduleMinimalToggleHide(): void {
+  if (minimalTogglePinned || pointerInTimerUpperArea || pointerOnMinimalToggle) return;
+
+  window.clearTimeout(minimalToggleHideTimer);
+  minimalToggleHideTimer = window.setTimeout(() => {
+    document.body.classList.remove("minimal-toggle-visible");
+  }, 700);
+}
+
+minimalViewToggle.addEventListener("click", () => {
+  const minimalView = document.body.classList.toggle("minimal-view");
+  minimalViewToggle.setAttribute("aria-pressed", String(minimalView));
+  minimalViewToggle.setAttribute(
+    "aria-label",
+    minimalView ? "Show other buttons" : "Hide other buttons"
+  );
+  minimalViewToggle.title = minimalView ? "Show other buttons" : "Hide other buttons";
+
+  window.clearTimeout(minimalToggleFadeTimer);
+  window.clearTimeout(minimalToggleHideTimer);
+
+  if (minimalView) {
+    minimalTogglePinned = false;
+    pointerInTimerUpperArea = false;
+    pointerOnMinimalToggle = false;
+    document.body.classList.add("minimal-toggle-visible");
+    minimalToggleFadeTimer = window.setTimeout(() => {
+      if (!minimalTogglePinned && !pointerInTimerUpperArea && !pointerOnMinimalToggle) {
+        document.body.classList.remove("minimal-toggle-visible");
+      }
+    }, 700);
+
+    if (pickerOpen) closePicker();
+  } else {
+    minimalTogglePinned = false;
+    document.body.classList.remove("minimal-toggle-visible");
+  }
+});
+
+timerCard.addEventListener("pointermove", (event) => {
+  if (!document.body.classList.contains("minimal-view")) return;
+
+  pointerInTimerUpperArea = isTimerUpperArea(event);
+  if (pointerInTimerUpperArea) {
+    revealMinimalToggle();
+  } else {
+    scheduleMinimalToggleHide();
+  }
+});
+
+timerCard.addEventListener("pointerleave", () => {
+  pointerInTimerUpperArea = false;
+  scheduleMinimalToggleHide();
+});
+
+timerCard.addEventListener("pointerdown", (event) => {
+  if (
+    document.body.classList.contains("minimal-view") &&
+    event.pointerType === "touch" &&
+    isTimerUpperArea(event)
+  ) {
+    minimalTogglePinned = true;
+    revealMinimalToggle();
+  }
+});
+
+minimalViewToggle.addEventListener("pointerenter", () => {
+  if (!document.body.classList.contains("minimal-view")) return;
+
+  pointerOnMinimalToggle = true;
+  revealMinimalToggle();
+});
+
+minimalViewToggle.addEventListener("pointerleave", () => {
+  pointerOnMinimalToggle = false;
+  scheduleMinimalToggleHide();
+});
+
 bgToggle.addEventListener("click", (event) => {
   event.stopPropagation();
   pickerOpen ? closePicker() : openPicker();
-});
-
-// Opening the music panel closes the pickers
-musicToggle.addEventListener("click", () => {
-  if (pickerOpen) closePicker();
 });
 
 document.addEventListener("click", (event) => {

@@ -192,7 +192,7 @@ th { background: var(--bg); }
 
 .credit {
   position: fixed;
-  left: 0.75rem;
+  right: 0.75rem;
   bottom: 0.75rem;
   z-index: 10;
   margin: 0;
@@ -201,3 +201,23 @@ th { background: var(--bg); }
   line-height: 1;
 }
 .credit a { color: var(--accent); }
+
+.signature {
+  position: fixed;
+  bottom: 10px;
+  left: 20px;
+  width: 45px;
+  height: auto;
+  opacity: 1;
+  z-index: 10;
+  pointer-events: none;
+}
+
+@media (max-width: 600px) {
+  .signature {
+    top: calc(10px + env(safe-area-inset-top, 0px));
+    bottom: auto;
+    left: 14px;
+    width: 34px;
+  }
+}

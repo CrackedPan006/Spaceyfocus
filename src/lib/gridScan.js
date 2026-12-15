@@ -408,13 +408,13 @@ const DEFAULTS = {
   shading: 0.7,
   scanDirection: 'forward', // 'forward' | 'backward' | 'pingpong'
   scanDuration: 10,
-  scanDelay: 2,
-  scanWidth: 1,
+  scanDelay: 10,
+  scanWidth: 3,
   trail: 0.5,
-  glow: 0.6,
+  glow: 0.8,
   autoScan: true,
   interactive: true,
-  clickEffect: 'scan',     // 'ping' | 'scan' | 'none'
+  clickEffect: 'ping',     // 'ping' | 'scan' | 'none'
   intro: true,
   dpr: undefined
 };

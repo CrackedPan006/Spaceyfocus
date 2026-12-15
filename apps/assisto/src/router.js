@@ -3,7 +3,12 @@ import { interpretQuestion, aiSupported } from './ai-interpreter.js'
 import { findPropertyId, getWikidataAnswer } from './wikidata.js'
 import { handleMathQuestion } from './math-handler.js'
 import { parseDisplayCommand, findFile } from './files.js'
-import { parseWeatherQuestion, getWeatherAnswer } from './weather.js'
+import {
+  parseWeatherQuestion,
+  getWeatherAnswer,
+  parseDefaultPlaceCommand,
+  setDefaultPlace,
+} from './weather.js'
 
 // ---------------------------------------------------------------------------
 // The assistant is always listening, so most of what reaches this file is
@@ -215,7 +220,14 @@ export async function answerQuestion(question) {
     return { answer: `Showing ${file.name}.`, engine: 'Files', file }
   }
 
-   // 0b. Weather: "what is the weather tomorrow", "will it rain in Paris on Friday".
+  // 0a. "set my city to Paris": change the default place for the weather.
+  // Checked before the weather question so it is never mistaken for one, and
+  // before the filters below, which would drop it because it is not a question.
+  const newDefault = parseDefaultPlaceCommand(question)
+
+  if (newDefault) return setDefaultPlace(newDefault)
+
+  // 0b. Weather: "what is the weather tomorrow", "will it rain in Paris on Friday".
   // Checked early because "what is the weather in X" would otherwise look like a Wikidata lookup.
   const weather = parseWeatherQuestion(question)
 
@@ -239,7 +251,7 @@ export async function answerQuestion(question) {
     return ignore('not a question for the assistant')
   }
 
-    // 3. Rules: a clear "what is the X of Y" pattern. Confident, so errors are shown.
+  // 3. Rules: a clear "what is the X of Y" pattern. Confident, so errors are shown.
   const quick = quickInterpret(question)
 
   if (quick) {

@@ -1,6 +1,6 @@
-// Spellings Whisper may produce when you say "Gumball". Add more if you see others in the console.
+// Spellings Whisper may produce when you say "Gunter". Add more if you see others in the console.
 const WAKE =
-  /^\s*(?:(?:hey|hi|okay|ok)[\s,]+)?(?:gumball|gum ball|Gumball|Gumble|gumble|gumbo|Gumbo)\b[\s,.:;!?-]*/i
+  /^\s*(?:(?:hey|hi|okay|ok)[\s,]+)?(?:alexa|Alexa|alexah|alexey|alexa|alex a)\b[\s,.:;!?-]*/i
 
 // Returns:
 //   null   -> the phrase does not start with the wake word

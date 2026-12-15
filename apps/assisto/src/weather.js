@@ -7,6 +7,26 @@ const FORECAST_URL = 'https://api.open-meteo.com/v1/forecast'
 // Used when the question names no place ("what is the weather tomorrow").
 const DEFAULT_PLACE = 'Stockholm'
 
+const STORAGE_KEY = 'assistant.defaultPlace'
+
+function loadDefaultPlace() {
+  try {
+    return JSON.parse(localStorage.getItem(STORAGE_KEY))
+  } catch {
+    return null // no localStorage, or nothing saved yet
+  }
+}
+
+function saveDefaultPlace(place) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(place))
+  } catch {
+    // storage unavailable: the change just lasts until reload
+  }
+}
+
+let defaultPlace = loadDefaultPlace() // { name, latitude, longitude } or null
+
 const FORECAST_DAYS = 8 // today + 7 more days
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
@@ -55,7 +75,8 @@ function clean(text) {
   return text
     .toLowerCase()
     .replace(/[’]/g, "'")
-    .replace(/[?.!,]+/g, ' ')
+    .replace(/[?.!]+/g, ' ')
+    .replace(/\s*,\s*/g, ', ')
     .replace(/\s+/g, ' ')
     .trim()
 }
@@ -103,6 +124,7 @@ export function parseWeatherQuestion(text) {
     }
   }
 
+
   // Which place? Whatever follows "in", "for" or "at" once the day words are removed.
   const rest = t
     .replace(DAY_RE, ' ')
@@ -110,14 +132,18 @@ export function parseWeatherQuestion(text) {
     .replace(/\s+/g, ' ')
     .trim()
 
-  const placeMatch = rest.match(/\b(?:in|for|at)\s+(.+)$/)
-  const place = placeMatch
+      // Which place? Whatever follows the LAST "in", "for" or "at" once the day words are removed.
+  const placeMatch = rest.match(/^.*\b(?:in|for|at)\s+(.+)$/)
+  let place = placeMatch
     ? placeMatch[1]
-        .replace(/\s+(?:please|like|outside|this week|this weekend|next week)$/, '')
+        .replace(/\s+(?:please|like|outside)$/, '')
         .replace(/^the\s+/, '')
+        .replace(/[,\s]+$/, '')
         .trim()
     : ''
 
+  // "weather for this week/weekend" names a time, not a place.
+  if (/^(?:this |next )?(?:week|weekend|rest of the week)$/.test(place)) place = ''
   // "Will it rain?" gets a yes/no style answer first.
   const focus =
     /\b(?:rain|raining|rainy|snow|snowing|snowy|umbrella|shower|showers|precipitation)\b/.test(t)
@@ -127,28 +153,75 @@ export function parseWeatherQuestion(text) {
   return { place, day, focus }
 }
 
+
+const SET_DEFAULT = [
+  // "set my city to Paris", "change the default location to Oslo, Norway"
+  /^(?:please )?(?:set|change|update|switch|make) (?:my |the )?(?:default |home )?(?:city|place|location)(?: to| as| is) (.+)$/,
+  // "change the default to Berlin"
+  /^(?:please )?(?:set|change|update|switch) (?:my |the )?default to (.+)$/,
+  // "make Paris my default city", "use Oslo as the default"
+  /^(?:please )?(?:make|use) (.+?) (?:as )?(?:my |the )?default(?: city| place| location)?$/,
+  // "my city is Paris", "I live in Paris"
+  /^(?:my (?:city|home|location|hometown) is|i live in) (.+)$/,
+]
+
+// Returns null (not a command) or the place name the user wants.
+export function parseDefaultPlaceCommand(text) {
+  const t = clean(text)
+  for (const re of SET_DEFAULT) {
+    const match = t.match(re)
+    if (match) {
+      return match[1]
+        .replace(/\s+please$/, '')
+        .replace(/^the\s+/, '')
+        .replace(/[,\s]+$/, '')
+        .trim()
+    }
+  }
+  return null
+}
 // ---------------------------------------------------------------------------
 // Open-Meteo
 // ---------------------------------------------------------------------------
 
 const placeCache = new Map()
 
-async function geocode(name) {
-  const key = name.toLowerCase()
+async function geocode(input) {
+  const key = input.toLowerCase()
   if (placeCache.has(key)) return placeCache.get(key)
 
+  // "paris, france" -> search "paris", then prefer a result in "france"
+  const [name, ...rest] = input.split(',').map((s) => s.trim()).filter(Boolean)
+  const qualifier = rest.join(' ').toLowerCase()
+
   const url = new URL(GEOCODING_URL)
-  url.search = new URLSearchParams({ name, count: '1', language: 'en', format: 'json' })
+  url.search = new URLSearchParams({
+    name,
+    count: qualifier ? '10' : '1',
+    language: 'en',
+    format: 'json',
+  })
 
   const response = await fetch(url)
   if (!response.ok) throw new Error(`Place search failed: ${response.status}`)
 
-  const data = await response.json()
-  const hit = data.results?.[0]
+  const results = (await response.json()).results ?? []
+  const hit =
+    (qualifier &&
+      results.find((r) =>
+        [r.country, r.country_code, r.admin1, r.admin2].some(
+          (v) => v && v.toLowerCase() === qualifier
+        )
+      )) ||
+    results[0]
 
-  if (!hit) throw new Error(`I couldn't find a place called "${name}".`)
+  if (!hit) throw new Error(`I couldn't find a place called "${input}".`)
 
-  const place = { name: hit.name, latitude: hit.latitude, longitude: hit.longitude }
+  const place = {
+    name: hit.country ? `${hit.name}, ${hit.country}` : hit.name,
+    latitude: hit.latitude,
+    longitude: hit.longitude,
+  }
   placeCache.set(key, place)
   return place
 }
@@ -236,7 +309,10 @@ function rainVerdict(daily, i) {
 
 // request: what parseWeatherQuestion returned.
 export async function getWeatherAnswer({ place: placeName, day, focus }) {
-  const place = await geocode(placeName || DEFAULT_PLACE)
+  const place = placeName
+  ? await geocode(placeName)
+  : defaultPlace ?? (await geocode(DEFAULT_PLACE))
+  
   const data = await fetchForecast(place)
 
   const { daily, current } = data
@@ -261,6 +337,17 @@ export async function getWeatherAnswer({ place: placeName, day, focus }) {
 
   return {
     answer: parts.join(' '),
+    engine: 'Open-Meteo',
+    source: 'https://open-meteo.com/',
+  }
+}
+export async function setDefaultPlace(name) {
+  const place = await geocode(name) // also validates that the place exists
+  defaultPlace = place
+  saveDefaultPlace(place)
+
+  return {
+    answer: `Okay, I'll use ${place.name} as your default place for the weather.`,
     engine: 'Open-Meteo',
     source: 'https://open-meteo.com/',
   }

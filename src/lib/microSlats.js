@@ -348,13 +348,13 @@ void main() {
 
 // ---- Change the look of the live background here ----
 const DEFAULTS = {
-  preset: 'swell',          // 'swell' | 'tide' | 'storm' | 'signal'
-  color: '#3f93d8',
-  glintColor: '#bdd3d2',
+  preset: 'signal',          // 'swell' | 'tide' | 'storm' | 'signal'
+  color: '#0142a4',
+  glintColor: '#e6e6e6',
   backgroundColor: '#000000',
-  slatWidth: 10,
-  slatHeight: 25,
-  gap: 7,
+  slatWidth: 5,
+  slatHeight: 10,
+  gap: 1,
   roundness: 0.75,
   interactive: true,
   cursorStrength: 2,
